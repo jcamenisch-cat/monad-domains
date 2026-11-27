@@ -1,9 +1,9 @@
-import { bytesToHex, encodeFunctionData, toFunctionSelector, zeroAddress, type Address, type Hex } from "viem";
+import { bytesToHex, encodeFunctionData, parseEventLogs, toFunctionSelector, zeroAddress, type Address, type Hex } from "viem";
 import type { Identity } from "../lib/account";
 import { domainA, domainB, l1, until } from "../lib/chain";
-import { DEMO_DOMAIN_BRIDGE_ABI, DEMO_L1_BRIDGE_ABI, ERC20_ABI, POOL_ABI } from "../lib/demo-abi";
-import { CHAIN_A, CHAIN_B, deployment, quoteEurIn } from "../lib/deployment";
-import { DEPOSIT_DELIVERY_GAS, DEPOSIT_MESSAGE_BYTES, fetchBalances, filePaymentOrder, ledgerBalanceA, ledgerBalanceB, type Balances, type Step } from "../lib/flows";
+import { DEMO_DOMAIN_BRIDGE_ABI, DEMO_L1_BRIDGE_ABI, ERC20_ABI, L2_BANK_ABI, POOL_ABI } from "../lib/demo-abi";
+import { CHAIN_A, CHAIN_B, HAS_REVERSE_POOL, deployment, quoteEurIn, quoteUsdIn } from "../lib/deployment";
+import { DEPOSIT_DELIVERY_GAS, DEPOSIT_MESSAGE_BYTES, fetchBalances, filePaymentOrder, fmt, ledgerBalanceA, ledgerBalanceB, type Balances, type Step } from "../lib/flows";
 import { deliveryFee, HUB_INPUT_GAS_HEADROOM, sendL1, sequenceDomainTx } from "../lib/sequencer";
 import { trackPayment } from "../lib/watch";
 
@@ -17,19 +17,23 @@ export const LEDGERS: Record<Ledger, { label: string; unit: string }> = {
   usdL1: { label: "$ · Monad", unit: "$" },
 };
 
-export const LEDGER_ORDER: Ledger[] = ["eurA", "usdB", "eurL1", "usdL1"];
+/** The ledgers by currency, for the send form's pickers. */
+export const CURRENCY_GROUPS: { label: string; ledgers: Ledger[] }[] = [
+  { label: "Euro", ledgers: ["eurA", "eurL1"] },
+  { label: "US Dollar", ledgers: ["usdB", "usdL1"] },
+];
 
 /**
  * Where each source can send to. € and $ move between Monad and their bank through the
- * bridges; € becomes $ only through the liquidity pool, which only Bank A can use (the bank
- * payment, € at Bank A -> $ at Bank B). So € on Monad reaches $ by going through both banks,
- * and there is no way from $ back to €.
+ * bridges; one currency becomes the other only through a liquidity pool: € -> $ through the
+ * € -> $ pool (Bank A's bank payment, or its direct swap on Monad), $ -> € through the $ -> €
+ * pool (Bank B's bank payment, or its swap). Deployments without the $ -> € pool cannot go back.
  */
 export const DESTINATIONS: Record<Ledger, Ledger[]> = {
   eurL1: ["eurL1", "eurA", "usdB", "usdL1"],
   eurA: ["eurA", "usdB", "eurL1", "usdL1"],
-  usdB: ["usdB", "usdL1"],
-  usdL1: ["usdL1", "usdB"],
+  usdB: HAS_REVERSE_POOL ? ["usdB", "eurA", "usdL1", "eurL1"] : ["usdB", "usdL1"],
+  usdL1: HAS_REVERSE_POOL ? ["usdL1", "usdB", "eurL1", "eurA"] : ["usdL1", "usdB"],
 };
 
 /** The wallet's balances: the shared reads plus $ on Monad. */
@@ -51,9 +55,11 @@ export function balanceOn(ledger: Ledger, b: WalletBalances): bigint {
 
 const isEuro = (l: Ledger) => l === "eurL1" || l === "eurA";
 
-/** What the sender pays for `amount` arriving at the destination (the pool's quote for € -> $). */
+/** What the sender pays for `amount` arriving at the destination (a pool's quote across currencies). */
 export function costOf(from: Ledger, to: Ledger, amount: bigint): bigint {
-  return isEuro(from) && !isEuro(to) ? quoteEurIn(amount) : amount;
+  if (isEuro(from) && !isEuro(to)) return quoteEurIn(amount);
+  if (!isEuro(from) && isEuro(to)) return quoteUsdIn(amount);
+  return amount;
 }
 
 const SWAP_SELECTOR = toFunctionSelector("function swap(uint256,address)").slice(2);
@@ -79,6 +85,10 @@ export function describeRoute(from: Ledger, to: Ledger, direct = false): string 
   const key = `${from}>${to}`;
   if (key === "eurL1>usdL1" && direct)
     return "A direct swap at the liquidity pool on Monad (1 € = 1.2 $), in one public transaction - anyone can see it.";
+  if (key === "eurA>usdL1" && direct)
+    return "Two steps: a withdrawal of the € from Bank A to your own account on Monad, then a swap at the € → $ pool to the recipient.";
+  if (key === "eurL1>usdB" && direct)
+    return "Three steps: Bank B confirms the recipient's KYC (tier and today's limit), the pool swaps € → $ on Monad, then the $ are deposited into the recipient's account at Bank B.";
   switch (key) {
     case "eurL1>eurL1":
     case "usdL1>usdL1":
@@ -98,6 +108,14 @@ export function describeRoute(from: Ledger, to: Ledger, direct = false): string 
       return "Two steps: deposit the € into your own account at Bank A, then a bank payment to the recipient at Bank B.";
     case "eurA>usdL1":
       return "Two steps: a bank payment to your own account at Bank B (€ -> $ at the pool), then a withdrawal of the $ to the recipient on Monad.";
+    case "usdL1>eurL1":
+      return "A direct swap at the $ → € liquidity pool on Monad (1.2 $ = 1 €), in one public transaction - anyone can see it.";
+    case "usdL1>eurA":
+      return "Three steps: Bank A confirms the recipient's KYC (tier and today's limit), the pool swaps $ → € on Monad, then the € are deposited into the recipient's account at Bank A.";
+    case "usdB>eurA":
+      return "A bank payment: Bank B checks the recipient with Bank A (KYC), locks € at the $ → € liquidity pool and settles atomically.";
+    case "usdB>eurL1":
+      return "Two steps: a withdrawal of the $ from Bank B to your own account on Monad, then a swap at the $ → € pool to the recipient.";
     case "eurL1>usdL1":
       return "The deployed pool has no direct swap yet (it needs a redeploy), so this goes through both banks in three steps: deposit € at Bank A, bank payment to your own $ account at Bank B, withdraw the $ to the recipient on Monad. Takes a few minutes.";
     default:
@@ -137,6 +155,7 @@ async function transfer(identity: Identity, ledger: Ledger, recipient: Address, 
     viewingKey: deployment.domains[zone].viewingKey,
     data: encodeFunctionData({ abi: ERC20_ABI, functionName: "transfer", args: [recipient, amount] }),
     gas: 100_000n,
+    purpose: `Private payment at Bank ${zone}`,
   });
   return sent.domainTxHash;
 }
@@ -187,24 +206,97 @@ async function withdraw(identity: Identity, zone: Zone, recipient: Address, amou
       args: [recipient, tokenOf(zone), amount, bytesToHex(crypto.getRandomValues(new Uint8Array(32)))],
     }),
     gas: 300_000n,
+    purpose: `Withdrawal from Bank ${zone} to Monad`,
   });
   progress("Waiting for the operators to pay it out on Monad…", true);
   await until("the withdrawal to arrive on Monad", () => l1Balance(zone, recipient), (balance) => balance >= before + amount, 300_000, 2_000);
   return sent.domainTxHash;
 }
 
-/** € on Monad -> $ on Monad at the pool, in one transaction (after the approval, if needed). */
-async function swap(identity: Identity, recipient: Address, amountOut: bigint, progress: Progress): Promise<Hex> {
+/**
+ * Before € on Monad are swapped for the recipient at Bank B: Bank B's KYC registry must know
+ * the recipient and today's limit must cover the amount. Read from Bank B's domain; nothing is
+ * sent when it does not hold. (A deposit itself does not ask the bank.)
+ */
+async function checkKycAt(zone: Zone, recipient: Address, amount: bigint, progress: Progress): Promise<void> {
+  progress(`Checking the recipient's KYC at Bank ${zone}…`, true);
+  const bank = deployment.domains[zone].bank;
+  const client = zone === "A" ? domainA : domainB;
+  const unit = unitOf(zone);
+  const [tier, left] = await Promise.all([
+    client.readContract({ address: bank, abi: L2_BANK_ABI, functionName: "kycTier", args: [recipient] }),
+    client.readContract({ address: bank, abi: L2_BANK_ABI, functionName: "receiveAllowance", args: [recipient] }),
+  ]);
+  if (tier === 0) throw new Error(`Bank ${zone} has not KYC'd the recipient - nothing was sent`);
+  if (left < amount) throw new Error(`Over the recipient's daily limit at Bank ${zone} (${fmt(left)} ${unit} left today) - nothing was sent`);
+  progress(`KYC confirmed at Bank ${zone}: tier ${tier}, ${fmt(left)} ${unit} left today`, false);
+}
+
+/**
+ * A direct swap on Monad, in one transaction (after the approval, if needed): € -> $ at the
+ * € -> $ pool, or with `back` $ -> € at the $ -> € pool. `amountOut` is what `recipient` gets.
+ */
+async function swap(identity: Identity, recipient: Address, amountOut: bigint, progress: Progress, back = false): Promise<Hex> {
   const d = deployment;
-  const cost = quoteEurIn(amountOut);
-  const allowance = await l1.readContract({ address: d.tokens.eur, abi: ERC20_ABI, functionName: "allowance", args: [identity.l1.address, d.pool] });
+  const pool = back ? d.reversePool! : d.pool;
+  const tokenIn = back ? d.tokens.usd : d.tokens.eur;
+  const unitIn = back ? "$" : "€";
+  const cost = back ? quoteUsdIn(amountOut) : quoteEurIn(amountOut);
+  const allowance = await l1.readContract({ address: tokenIn, abi: ERC20_ABI, functionName: "allowance", args: [identity.l1.address, pool] });
   if (allowance < cost) {
-    progress("Approving the pool to take the €…", true);
-    await sendL1(identity, { address: d.tokens.eur, abi: ERC20_ABI, functionName: "approve", args: [d.pool, cost] });
+    progress(`Approving the pool to take the ${unitIn}…`, true);
+    await sendL1(identity, { address: tokenIn, abi: ERC20_ABI, functionName: "approve", args: [pool, cost] });
   }
-  progress("Swapping at the pool on Monad…", true);
-  const { hash } = await sendL1(identity, { address: d.pool, abi: POOL_ABI, functionName: "swap", args: [amountOut, recipient] });
+  progress(`Swapping ${back ? "$ → €" : "€ → $"} at the pool on Monad…`, true);
+  const { hash } = await sendL1(identity, { address: pool, abi: POOL_ABI, functionName: "swap", args: [amountOut, recipient] });
   return hash;
+}
+
+/**
+ * $ at Bank B -> € at Bank A, Bank B's bank payment through the $ -> € pool: the mandate and
+ * the payment order on domain B, then Bank B runs the KYC round trip with Bank A, the lock at
+ * the pool and the payment, and the pool settles € into Bank A. Followed by the order's
+ * status at Bank B; throws unless the € were delivered.
+ */
+async function payFromB(identity: Identity, recipient: Address, amountOut: bigint, progress: Progress): Promise<Hex> {
+  const d = deployment;
+  const bank = d.domains.B.bank;
+  const cost = quoteUsdIn(amountOut);
+  const ledger = await bankLedger("B");
+  const before = await ledgerBalanceA(recipient).catch(() => 0n);
+  const allowance = await domainB.readContract({ address: ledger, abi: ERC20_ABI, functionName: "allowance", args: [identity.domain.address, bank] });
+  if (allowance < cost) {
+    progress("Mandate: authorising Bank B to debit the $…", true);
+    await sequenceDomainTx({
+      identity, chainId: CHAIN_B, to: ledger, viewingKey: d.domains.B.viewingKey,
+      data: encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [bank, cost] }),
+      gas: 100_000n,
+      purpose: "Payment mandate: Bank B may debit the $",
+    });
+  }
+  progress("Filing the payment order at Bank B…", true);
+  const sent = await sequenceDomainTx({
+    identity, chainId: CHAIN_B, to: bank, viewingKey: d.domains.B.viewingKey,
+    data: encodeFunctionData({ abi: L2_BANK_ABI, functionName: "requestTransfer", args: [recipient, amountOut, false] }),
+    gas: 700_000n,
+    purpose: "Payment order $ → € (starts the KYC check)",
+  });
+  const [requested] = parseEventLogs({ abi: L2_BANK_ABI, eventName: "TransferRequested", logs: sent.receipt.logs });
+  if (!requested) throw new Error("requestTransfer emitted no TransferRequested event");
+  const id = requested.args.requestId;
+  // RequestStatus: 1 pending KYC, 2 approved (lock requested), 3 denied, 4 paid, 5 failed.
+  const status = () => domainB.readContract({ address: bank, abi: L2_BANK_ABI, functionName: "requests", args: [id] }).then((r) => r[5]);
+  progress(`Order #${id} filed - ${fmt(cost)} $ in custody; Bank B asks Bank A about the recipient (KYC)…`, true);
+  let s = await until("Bank A's KYC answer", status, (v) => v !== 1, 300_000, 2_000);
+  if (s === 3) throw new Error("Bank A denied the KYC inquiry - Bank B refunded the $");
+  if (s === 2) {
+    progress("KYC approved - Bank B asks the $ → € pool on Monad to lock the €…", true);
+    s = await until("the pool's quote", status, (v) => v !== 2, 300_000, 2_000);
+  }
+  if (s === 5) throw new Error("The pool could not lock the € - Bank B refunded the $");
+  progress(`Bank B paid the pool ${fmt(cost)} $ - waiting for the € at Bank A…`, true);
+  await until("the € to arrive at Bank A", () => ledgerBalanceA(recipient), (balance) => balance >= before + amountOut, 300_000, 2_000);
+  return sent.domainTxHash;
 }
 
 /** € at Bank A -> $ at Bank B through the pool; throws unless the $ were delivered. */
@@ -234,6 +326,54 @@ export async function sendRoute(identity: Identity, from: Ledger, to: Ledger, re
   if (!DESTINATIONS[from].includes(to)) throw new Error(`cannot send from ${LEDGERS[from].label} to ${LEDGERS[to].label}`);
   if (from === to) return transfer(identity, from, recipient, amount, progress);
   if (from === "eurL1" && to === "usdL1" && (await poolCanSwap())) return swap(identity, recipient, amount, progress);
+  if (from === "eurL1" && to === "usdB" && (await poolCanSwap())) {
+    // KYC first, then the pool swaps for the sender's own $ on Monad, deposited for the recipient at Bank B.
+    const steps: ((p: Progress) => Promise<Hex | void>)[] = [
+      (p) => checkKycAt("B", recipient, amount, p),
+      (p) => swap(identity, identity.l1.address, amount, p),
+      (p) => deposit(identity, "B", recipient, amount, p),
+    ];
+    let hash: Hex | undefined;
+    for (const [i, step] of steps.entries()) hash = (await step((text, running, detail) => progress(`Step ${i + 1}/${steps.length}: ${text}`, running, detail))) ?? hash;
+    return hash!;
+  }
+
+  // € at Bank A -> $ on Monad: out of Bank A to the sender's own account, then the pool's swap - Domain B is not involved.
+  if (from === "eurA" && to === "usdL1" && (await poolCanSwap())) {
+    const steps: ((p: Progress) => Promise<Hex | void>)[] = [
+      (p) => withdraw(identity, "A", identity.l1.address, costOf(from, to, amount), p),
+      (p) => swap(identity, recipient, amount, p),
+    ];
+    let hash: Hex | undefined;
+    for (const [i, step] of steps.entries()) hash = (await step((text, running, detail) => progress(`Step ${i + 1}/${steps.length}: ${text}`, running, detail))) ?? hash;
+    return hash!;
+  }
+
+  // The way back, $ -> €, through the $ -> € pool.
+  if (HAS_REVERSE_POOL && !isEuro(from) && isEuro(to)) {
+    const steps: ((p: Progress) => Promise<Hex | void>)[] =
+      from === "usdL1" && to === "eurL1"
+        ? [(p) => swap(identity, recipient, amount, p, true)]
+        : from === "usdL1" // -> € at Bank A: KYC first, then the swap and the deposit
+          ? [
+              (p) => checkKycAt("A", recipient, amount, p),
+              (p) => swap(identity, identity.l1.address, amount, p, true),
+              (p) => deposit(identity, "A", recipient, amount, p),
+            ]
+          : to === "eurA" // $ at Bank B -> € at Bank A: Bank B's bank payment
+            ? [(p) => payFromB(identity, recipient, amount, p)]
+            : [
+                // $ at Bank B -> € on Monad: withdraw the $ to the sender's own account, then swap
+                (p) => withdraw(identity, "B", identity.l1.address, costOf(from, to, amount), p),
+                (p) => swap(identity, recipient, amount, p, true),
+              ];
+    let hash: Hex | undefined;
+    for (const [i, step] of steps.entries()) {
+      const prefix = steps.length > 1 ? `Step ${i + 1}/${steps.length}: ` : "";
+      hash = (await step((text, running, detail) => progress(prefix + text, running, detail))) ?? hash;
+    }
+    return hash!;
+  }
 
   const self = identity.domain.address;
   const legs: ((p: Progress) => Promise<Hex>)[] = [];

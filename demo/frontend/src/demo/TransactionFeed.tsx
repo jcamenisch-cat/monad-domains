@@ -11,7 +11,6 @@ const BACKFILL_BLOCKS = 1_000n;
 const MAX_CATCH_UP = 300n;
 const SHOWN = 50;
 
-type Filter = "companies" | "all";
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
@@ -44,7 +43,8 @@ export default function ChainFeed() {
   const [txs, setTxs] = useState<Map<Hex, ChainTx>>(new Map());
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [filter, setFilter] = useState<Filter>("companies");
+  // The operators' state settlement (attestations, message batches) is routine: off by default.
+  const [showSettlement, setShowSettlement] = useState(false);
   const scanned = useRef<bigint | null>(null);
 
   useEffect(() => {
@@ -83,12 +83,8 @@ export default function ChainFeed() {
     };
   }, [name]);
 
-  // A company is involved when it sent the transaction or its address is in the calldata
-  // (a transfer to it, a faucet mint, a deposit for it).
-  const involves = (tx: ChainTx) =>
-    companies.some((c) => c.address.toLowerCase() === tx.from.toLowerCase() || tx.input.toLowerCase().includes(c.address.slice(2).toLowerCase()));
   const shown = [...txs.values()]
-    .filter((tx) => filter === "all" || involves(tx))
+    .filter((tx) => showSettlement || tx.category !== "attestation")
     .sort((a, b) => (a.block === b.block ? 0 : a.block > b.block ? -1 : 1))
     .slice(0, SHOWN);
 
@@ -99,19 +95,13 @@ export default function ChainFeed() {
           <h2 className="panel-title" id="chain-feed-title">
             Transactions on the Monad public network
           </h2>
-          <p className="chain-feed-sub">What anyone reading the chain sees. Transfers inside a bank show up only as encrypted transactions.</p>
+          <p className="chain-feed-sub">What anyone reading the chain sees.</p>
         </div>
-        <div className="segmented" role="radiogroup" aria-label="Show">
-          {(
-            [
-              ["companies", "The two companies"],
-              ["all", "All demo traffic"],
-            ] as const
-          ).map(([id, label]) => (
-            <button key={id} type="button" role="radio" aria-checked={filter === id} className={`segment${filter === id ? " on" : ""}`} onClick={() => setFilter(id)}>
-              {label}
-            </button>
-          ))}
+        <div className="domain-feed-toggles">
+          <label className="domain-feed-toggle">
+            <input type="checkbox" checked={showSettlement} onChange={(e) => setShowSettlement(e.target.checked)} />
+            State settlement
+          </label>
         </div>
       </div>
 
@@ -119,7 +109,7 @@ export default function ChainFeed() {
       {!failed && !loaded && <p className="chain-feed-empty">Reading the last {BACKFILL_BLOCKS.toString()} blocks…</p>}
       {loaded && shown.length === 0 && (
         <p className="chain-feed-empty">
-          No transactions in the last few minutes{filter === "companies" ? " from either company" : ""} - get test funds or send something.
+          No transactions in the last few minutes - get test funds or send something using one of the wallets above.
         </p>
       )}
       {shown.length > 0 && (
@@ -127,8 +117,12 @@ export default function ChainFeed() {
           <div className="chain-row chain-row-head" role="row">
             <span role="columnheader">Time</span>
             <span role="columnheader">From</span>
-            <span role="columnheader">What the chain shows</span>
+            <span role="columnheader">To</span>
+            <span role="columnheader">Payload</span>
             <span role="columnheader">Transaction</span>
+            <span role="columnheader" className="chain-purpose-head" title="Why it was sent - not public for encrypted transactions">
+              Explanation
+            </span>
           </div>
           {shown.map((tx) => (
             <div key={tx.hash} className={`chain-row${tx.encrypted ? " encrypted" : ""}`} role="row">
@@ -136,7 +130,10 @@ export default function ChainFeed() {
                 {tx.time ? new Date(tx.time * 1000).toLocaleTimeString() : `#${tx.block}`}
               </span>
               <span className="chain-from" role="cell" title={tx.from}>
-                {name(tx.from)}
+                {tx.sender ?? name(tx.from)}
+              </span>
+              <span className="chain-to" role="cell" title={tx.to ?? undefined}>
+                {tx.to ? name(tx.to) : "-"}
               </span>
               <span className="chain-action" role="cell">
                 <span className="chain-action-main">
@@ -146,6 +143,14 @@ export default function ChainFeed() {
               </span>
               <span className="chain-hash" role="cell">
                 <TxHash hash={tx.hash} />
+              </span>
+              <span
+                className="chain-purpose"
+                role="cell"
+                title={tx.purposeFromBrowser ? "Known to this browser, which sent it - the chain shows only ciphertext" : undefined}
+              >
+                {tx.purpose}
+                {tx.purposeFromBrowser && <span className="chain-purpose-note">sent from this browser</span>}
               </span>
             </div>
           ))}

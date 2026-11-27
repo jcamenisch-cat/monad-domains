@@ -6,11 +6,14 @@
   "description": "Public demo of a bank-mediated payment between two private settlement domains through L1 liquidity: visitors bring their own account, the operators run the relaying",
   "scripts": {
     "dev": "vite",
+    "dev:local": "until curl -sf http://127.0.0.1:8787/api/health >/dev/null; do echo 'waiting for the local backend (npm run local in demo/operator)...'; sleep 3; done; VITE_DEPLOYMENT_JSON=\"$(cat ../../deployments/local.json)\" vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "start": "node server.mjs",
+    "test": "tsx --test test/*.test.ts",
     "e2e": "tsx scripts/e2e.ts",
-    "e2e:browser": "tsx scripts/browser-e2e.ts"
+    "e2e:browser": "tsx scripts/browser-e2e.ts",
+    "e2e:wallets": "tsx scripts/wallet-e2e.ts"
   },
   "dependencies": {
     "@hpke/core": "^1.9.0",

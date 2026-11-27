@@ -20,7 +20,10 @@ export interface DemoDeployment {
   hub: Address;
   rate: { num: string; den: string };
   tokens: { eur: Address; usd: Address };
+  /** The € -> $ pool (Bank A's). */
   pool: Address;
+  /** The $ -> € pool (Bank B's); deployments from before it have none. */
+  reversePool?: Address;
   bankOperator: Address;
   domains: { A: DemoDomain; B: DemoDomain };
 }
@@ -44,6 +47,18 @@ export const RATE_DEN = BigInt(deployment.rate.den);
 export function quoteEurIn(amountOut: bigint): bigint {
   return (amountOut * RATE_DEN + RATE_NUM - 1n) / RATE_NUM;
 }
+
+/** The reverse pool's $ quote for `amountOut` €, rounded up (its rate is the inverse). */
+export function quoteUsdIn(amountOut: bigint): bigint {
+  return (amountOut * RATE_NUM + RATE_DEN - 1n) / RATE_DEN;
+}
+
+/** Whether this deployment has the $ -> € pool. */
+export const HAS_REVERSE_POOL = deployment.reversePool != null;
+
+/** Either of the two pools. */
+export const isPool = (address: string | null | undefined) =>
+  address != null && [deployment.pool, deployment.reversePool].some((p) => p != null && p.toLowerCase() === address.toLowerCase());
 
 /** Block explorer for the L1 (Monad testnet). Domains have none. */
 export const EXPLORER = L1_CHAIN_ID === 10143 ? "https://testnet.monadexplorer.com" : null;

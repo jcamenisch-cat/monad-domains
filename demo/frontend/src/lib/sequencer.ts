@@ -4,6 +4,7 @@ import { domainClient, l1, l1Chain } from "./chain";
 import { HUB_ABI } from "./demo-abi";
 import { deployment } from "./deployment";
 import { encryptTransaction } from "./encryption";
+import { recordPurpose } from "./purposes";
 
 /**
  * Submitting domain transactions from the browser, mirroring `offchain/src/sequence.ts`.
@@ -78,6 +79,8 @@ export async function sequenceDomainTx(params: {
   gas: bigint;
   viewingKey: Hex;
   timeoutMs?: number;
+  /** What it is for, shown to this browser in the transaction view (the chain shows ciphertext). */
+  purpose?: string;
 }): Promise<SequencedTx> {
   const { identity, chainId, to, data, gas, viewingKey } = params;
   const domain = domainClient(chainId);
@@ -115,6 +118,7 @@ export async function sequenceDomainTx(params: {
       gas: (await l1.estimateContractGas(call)) + HUB_INPUT_GAS_HEADROOM + BigInt(attempt),
     }),
   );
+  if (params.purpose) recordPurpose(l1TxHash, params.purpose);
   const l1Receipt = await l1.waitForTransactionReceipt({ hash: l1TxHash });
   if (l1Receipt.status !== "success") throw new Error(`sequenceToDomain reverted (${l1TxHash})`);
   const receipt = await waitForDomainReceipt(domain, domainTxHash, params.timeoutMs);

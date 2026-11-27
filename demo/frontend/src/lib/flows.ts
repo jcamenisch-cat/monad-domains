@@ -1,8 +1,8 @@
-import { decodeAbiParameters, encodeFunctionData, parseAbiParameters, parseEventLogs, zeroAddress, type Address, type Hex } from "viem";
+import { decodeAbiParameters, decodeFunctionData, encodeFunctionData, parseAbiParameters, parseEventLogs, zeroAddress, type Address, type Hex, type PublicClient } from "viem";
 import { short, type Identity } from "./account";
 import { OPERATOR_URL, domainA, domainB, l1, scriptHeaders, until } from "./chain";
-import { DEMO_DOMAIN_BRIDGE_ABI, DEMO_L1_BRIDGE_ABI, ERC20_ABI, L2_BANK_ABI, POOL_ABI, SPOKE_ABI } from "./demo-abi";
-import { CHAIN_A, deployment, quoteEurIn } from "./deployment";
+import { DEMO_DOMAIN_BRIDGE_ABI, DEMO_L1_BRIDGE_ABI, ERC20_ABI, HUB_ABI, L2_BANK_ABI, POOL_ABI, SPOKE_ABI } from "./demo-abi";
+import { CHAIN_A, CHAIN_B, deployment, quoteEurIn } from "./deployment";
 import { deliveryFee, HUB_INPUT_GAS_HEADROOM, sendL1, sequenceDomainTx, type SequencedTx } from "./sequencer";
 
 /**
@@ -124,6 +124,8 @@ export interface OnboardResponse {
 }
 
 export async function onboard(identity: Identity, report: Report): Promise<OnboardResponse> {
+  // Where to look for the KYC registrations: domain blocks from now on.
+  const [fromA, fromB] = await Promise.all([domainA.getBlockNumber(), domainB.getBlockNumber()]);
   report({ seq: 0, zone: "L1", actor: "Operator", title: "Asking the operator's faucet for test funds", detail: "POST /api/onboard - gas, demo €, and a registry entry at both banks", status: "running" });
   const response = await fetch(`${OPERATOR_URL}/api/onboard`, {
     method: "POST",
@@ -143,17 +145,87 @@ export async function onboard(identity: Identity, report: Report): Promise<Onboa
     publicView: `the faucet minted demo € to ${short(identity.l1.address)}${body.drip ? " and sent it MON" : ""} - ordinary transactions on the Monad public network, readable by anyone`,
     publicTxHash: body.mint,
   });
-  report({ seq: 1, zone: "B", actor: "Banks", title: "Bank B and Bank A put you in their KYC tiers", detail: "setKycTier(you, tier) - sequenced by the bank operator on domain B, then on domain A", status: "running" });
-  // Bank A is registered after Bank B, so its entry means both are in place.
-  await until(
-    "the KYC tier at Bank A",
-    () => domainA.readContract({ address: deployment.domains.A.bank, abi: L2_BANK_ABI, functionName: "kycTier", args: [identity.domain.address] }),
-    (tier) => tier > 0,
+  // The operator registers you at Bank B first, then at Bank A: one transaction each.
+  await kycRegistration(identity, "B", fromB, 1, report);
+  await kycRegistration(identity, "A", fromA, 2, report);
+  return body;
+}
+
+/**
+ * Waits for the bank operator's KYC registration of the visitor at one bank and reports it
+ * as its own step: the domain transaction (`setKycTier`) and the encrypted Monad transaction
+ * that carried it. An account registered before shows the tier it already has.
+ */
+async function kycRegistration(identity: Identity, zone: "A" | "B", fromBlock: bigint, seq: number, report: Report): Promise<void> {
+  const client = zone === "A" ? domainA : domainB;
+  const bank = deployment.domains[zone].bank;
+  const unit = zone === "A" ? "€" : "$";
+  const role = zone === "A" ? "Bank A will take your payment orders" : "Bank B will approve payments to you";
+  report({ seq, zone, actor: `Bank ${zone}`, title: `Bank ${zone} registers you for KYC`, detail: `setKycTier(you, tier) - a domain transaction the bank operator sequences through the hub`, status: "running" });
+  const tier = await until(
+    `the KYC tier at Bank ${zone}`,
+    () => client.readContract({ address: bank, abi: L2_BANK_ABI, functionName: "kycTier", args: [identity.domain.address] }),
+    (t) => t > 0,
     180_000,
     1_500,
   );
-  report({ seq: 1, zone: "B", actor: "Banks", title: "You are KYC'd at both banks", detail: "Bank B will approve payments to you, and Bank A will take your orders, up to your tier's daily limit", status: "done", publicView: "two courier transactions from the bank operator to domains B and A - ciphertext only; your tiers and limits stay inside the domains" });
-  return body;
+  const [limit, registered] = await Promise.all([
+    client.readContract({ address: bank, abi: L2_BANK_ABI, functionName: "dailyLimit", args: [identity.domain.address] }),
+    findKycRegistration(client, bank, identity.domain.address, fromBlock),
+  ]);
+  const courier = registered ? await findCourier(client, registered.block, zone === "A" ? CHAIN_A : CHAIN_B) : undefined;
+  report({
+    seq, zone, actor: `Bank ${zone}`, status: "done",
+    title: `KYC registration at Bank ${zone}: tier ${tier}, daily limit ${fmt(limit)} ${unit}${registered ? "" : " (registered before)"}`,
+    detail: `${role}, up to the limit each day`,
+    txHash: registered?.hash,
+    publicView: courier
+      ? `an encrypted transaction from the bank operator to domain ${zone} - ciphertext only; your tier and limit stay inside the domain`
+      : null,
+    publicTxHash: courier,
+  });
+}
+
+/** The transaction that set the visitor's KYC tier at `bank`, from `fromBlock` on. */
+async function findKycRegistration(client: PublicClient, bank: Address, user: Address, fromBlock: bigint): Promise<{ hash: Hex; block: bigint } | undefined> {
+  const toBlock = await client.getBlockNumber();
+  const logs = await client
+    .getLogs({ address: bank, event: L2_BANK_ABI.find((i) => i.type === "event" && i.name === "KycTierSet")!, args: { user }, fromBlock: fromBlock > 5n ? fromBlock - 5n : 0n, toBlock })
+    .catch(() => []);
+  const last = logs[logs.length - 1];
+  return last?.transactionHash && last.blockNumber != null ? { hash: last.transactionHash, block: last.blockNumber } : undefined;
+}
+
+/**
+ * The Monad transaction that carried a domain transaction: a domain block is built from the
+ * Monad block that sequenced its inputs and carries that block's timestamp, so it is the bank
+ * operator's `sequenceToDomain` for that domain in a Monad block with the domain block's timestamp.
+ */
+async function findCourier(client: PublicClient, domainBlock: bigint, chainId: bigint): Promise<Hex | undefined> {
+  const timestamp = (await client.getBlock({ blockNumber: domainBlock }).catch(() => null))?.timestamp;
+  if (timestamp == null) return undefined;
+  // The first Monad block at or after the timestamp (block timestamps never decrease).
+  let lo = 0n;
+  let hi = await l1.getBlockNumber();
+  while (lo < hi) {
+    const mid = (lo + hi) / 2n;
+    if ((await l1.getBlock({ blockNumber: mid })).timestamp < timestamp) lo = mid + 1n;
+    else hi = mid;
+  }
+  for (let n = lo; n < lo + 8n; n++) {
+    const l1Block = await l1.getBlock({ blockNumber: n, includeTransactions: true }).catch(() => null);
+    if (!l1Block || l1Block.timestamp !== timestamp) break;
+    for (const tx of l1Block.transactions) {
+      if (tx.from.toLowerCase() !== deployment.bankOperator.toLowerCase() || tx.to?.toLowerCase() !== deployment.hub.toLowerCase()) continue;
+      try {
+        const call = decodeFunctionData({ abi: HUB_ABI, data: tx.input });
+        if (call.functionName === "sequenceToDomain" && call.args[0] === chainId) return tx.hash;
+      } catch {
+        // another hub call
+      }
+    }
+  }
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -252,6 +324,7 @@ export async function filePaymentOrder(
       identity, chainId: CHAIN_A, to: ledger, viewingKey: d.domains.A.viewingKey,
       data: encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [d.domains.A.bank, amountIn] }),
       gas: 100_000n,
+      purpose: "Payment mandate: Bank A may debit the €",
     });
     report({ seq: 0, zone: "A", actor: "You", title: "Bank A authorised to debit the quoted €", detail: "wrapped-EUR.approve(bankA, quote) executed on domain A", status: "done", txHash: approve.domainTxHash, ...courierView(identity.l1.address, CHAIN_A, approve) });
   }
@@ -260,6 +333,7 @@ export async function filePaymentOrder(
     identity, chainId: CHAIN_A, to: d.domains.A.bank, viewingKey: d.domains.A.viewingKey,
     data: encodeFunctionData({ abi: L2_BANK_ABI, functionName: "requestTransfer", args: [recipient, amountOut, expireLock] }),
     gas: 700_000n,
+    purpose: "Payment order € → $ (starts the KYC check)",
   });
   const [requested] = parseEventLogs({ abi: L2_BANK_ABI, eventName: "TransferRequested", logs: request.receipt.logs });
   if (!requested) throw new Error("requestTransfer emitted no TransferRequested event");

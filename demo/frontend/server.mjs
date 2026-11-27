@@ -81,13 +81,18 @@ function serveStatic(req, res, url) {
     res.writeHead(403).end();
     return;
   }
-  if (url.pathname === "/demo") {
-    res.writeHead(301, { location: `/demo/${url.search}` }).end();
+  if (url.pathname === "/demo" || url.pathname === "/simple") {
+    res.writeHead(301, { location: `${url.pathname}/${url.search}` }).end();
     return;
   }
   if (!existsSync(path) || statSync(path).isDirectory()) {
-    // Each page falls back to its own index.html: /demo/... to the second frontend.
-    path = url.pathname.startsWith("/demo/") ? join(DIST, "demo", "index.html") : join(DIST, "index.html");
+    // Each page falls back to its own index.html: / and /demo/... to the two-wallet demo,
+    // /simple/... to the single-account walkthrough.
+    path = url.pathname.startsWith("/demo/")
+      ? join(DIST, "demo", "index.html")
+      : url.pathname.startsWith("/simple/")
+        ? join(DIST, "simple", "index.html")
+        : join(DIST, "index.html");
   }
   const type = TYPES[extname(path)] ?? "application/octet-stream";
   const immutable = url.pathname.startsWith("/assets/");

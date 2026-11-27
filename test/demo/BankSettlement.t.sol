@@ -54,12 +54,16 @@ contract BankSettlementTest is DomainTestBase {
     DemoDomainBridge internal nsBridgeA;
     DemoDomainBridge internal nsBridgeB;
     LockingLiquidityPool internal pool;
+    /// @dev The way back, as deployed: USD in from Bank B's bridge, EUR out through Bank A's.
+    LockingLiquidityPool internal reversePool;
     L2Bank internal bankA;
     L2Bank internal bankB;
 
     address internal bankOp = makeAddr("bankOperator");
     address internal alice = makeAddr("alice");
     address internal bob = makeAddr("bob");
+    address internal carol = makeAddr("carol");
+    address internal dave = makeAddr("dave");
 
     function setUp() public {
         hub = _deployHub(address(this));
@@ -86,10 +90,16 @@ contract BankSettlementTest is DomainTestBase {
         pool = new LockingLiquidityPool(eur, usd, RATE_NUM, RATE_DEN, l1BridgeA, l1BridgeB, 600);
         usd.mint(address(pool), 30_000 ether);
         _fundPool(POOL_FUNDS);
+        reversePool = new LockingLiquidityPool(usd, eur, RATE_DEN, RATE_NUM, l1BridgeB, l1BridgeA, 600);
+        eur.mint(address(reversePool), 30_000 ether);
+        (bool funded,) = address(reversePool).call{value: POOL_FUNDS}("");
+        assertTrue(funded, "reverse pool funded");
 
+        // Each bank pays through its own pool, at that pool's rate (as deploy-cli wires them).
         bankA = new L2Bank(spokeA, nsBridgeA, address(eur), address(pool), RATE_NUM, RATE_DEN, bankOp);
-        bankB = new L2Bank(spokeB, nsBridgeB, address(usd), address(pool), RATE_NUM, RATE_DEN, bankOp);
+        bankB = new L2Bank(spokeB, nsBridgeB, address(usd), address(reversePool), RATE_DEN, RATE_NUM, bankOp);
         pool.setPayerBank(address(bankA));
+        reversePool.setPayerBank(address(bankB));
         vm.startPrank(bankOp);
         bankA.registerPeer(CHAIN_B, address(bankB));
         bankB.registerPeer(CHAIN_A, address(bankA));
@@ -469,6 +479,87 @@ contract BankSettlementTest is DomainTestBase {
         vm.stopPrank();
     }
 
+    /// @dev The way back: a customer of Bank B pays EUR to a customer of Bank A through the
+    /// reverse pool. Same protocol, roles swapped: Bank B asks, Bank A answers the KYC inquiry.
+    function test_reversePaymentSettlesThroughTheReversePool() public {
+        // The amounts of the forward tests, reversed: 50 EUR cost 60 USD.
+        _depositUsd(carol, 500 ether);
+        vm.startPrank(bankOp);
+        bankB.setTierLimit(1, LIMIT_A);
+        bankB.setKycTier(carol, 1);
+        bankA.setReceiveAllowance(dave, 1_000 ether);
+        vm.stopPrank();
+        assertEq(bankB.quoteIn(AMOUNT_IN), AMOUNT_OUT, "Bank B quotes at the reverse pool's rate");
+
+        vm.recordLogs();
+        vm.startPrank(carol);
+        _ledgerB().approve(address(bankB), AMOUNT_OUT);
+        uint256 requestId = bankB.requestTransfer(dave, AMOUNT_IN, false);
+        vm.stopPrank();
+        assertEq(_ledgerB().balanceOf(carol), 500 ether - AMOUNT_OUT, "USD in Bank B's custody");
+
+        // KYC inquiry B -> A, sealed: Bank A answers in the delivery.
+        MessageLib.DomainMessage[] memory inquiries = _recordedMessages(spokeB);
+        assertEq(inquiries.length, 1, "inquiry recorded");
+        assertEq(inquiries[0].destinationChainId, CHAIN_A);
+        assertEq(inquiries[0].from, address(0), "the envelope hides the sender");
+        assertEq(inquiries[0].to, address(0), "the envelope hides the target");
+        Delivery memory inquiry = _relayBatch(spokeB, inquiries);
+        _assertDelivery(
+            inquiry,
+            CHAIN_A,
+            CHAIN_B,
+            address(bankB),
+            address(bankA),
+            abi.encode(uint8(1), requestId, carol, dave, AMOUNT_IN)
+        );
+        MessageLib.DomainMessage[] memory replies = _deliver(inquiry);
+        assertEq(replies.length, 1, "Bank A replied");
+
+        // Reply A -> B: approved, Bank B asks the reverse pool for the lock.
+        Delivery memory reply = _relayBatch(spokeA, replies);
+        _assertDelivery(reply, CHAIN_B, CHAIN_A, address(bankA), address(bankB), abi.encode(uint8(2), requestId, true));
+        MessageLib.DomainMessage[] memory lockRequests = _deliver(reply);
+        assertEq(lockRequests.length, 1, "lock request sent");
+        assertEq(lockRequests[0].from, address(bankB));
+        assertEq(lockRequests[0].to, address(reversePool));
+
+        // The reverse pool locks the EUR and quotes; Bank B pays on the quote.
+        Delivery memory quote = _relayBatch(spokeB, lockRequests);
+        (,, uint256 lockId,) = abi.decode(quote.message.data, (uint8, uint256, uint256, uint256));
+        _assertDelivery(
+            quote,
+            CHAIN_B,
+            L1,
+            address(reversePool),
+            address(bankB),
+            abi.encode(uint8(4), requestId, lockId, AMOUNT_OUT)
+        );
+        assertEq(reversePool.lockedOut(), AMOUNT_IN);
+        MessageLib.DomainMessage[] memory payments = _deliver(quote);
+        assertEq(payments.length, 1, "payment withdrawal sent");
+
+        // The USD reach the reverse pool and settle the lock; the EUR go into Bridge A for dave.
+        Delivery memory payout = _relayBatch(spokeB, payments);
+        assertEq(usd.balanceOf(address(reversePool)), AMOUNT_OUT, "reverse pool received the USD");
+        assertEq(eur.balanceOf(address(reversePool)), 30_000 ether - AMOUNT_IN);
+        assertEq(reversePool.lockedOut(), 0);
+        (,,,,, LockingLiquidityPool.LockState state) = reversePool.locks(lockId);
+        assertEq(uint8(state), uint8(LockingLiquidityPool.LockState.Settled));
+        _assertDelivery(
+            payout,
+            CHAIN_A,
+            L1,
+            address(l1BridgeA),
+            address(nsBridgeA),
+            MessageLib.encodeTransfer(dave, address(eur), AMOUNT_IN)
+        );
+        _deliver(payout);
+        assertEq(_ledgerA().balanceOf(dave), AMOUNT_IN, "dave paid at Bank A");
+        assertEq(bankA.receiveAllowance(dave), 1_000 ether - AMOUNT_IN, "KYC allowance consumed at Bank A");
+        assertEq(address(pool).balance, POOL_FUNDS, "the forward pool took no part");
+    }
+
     // ---------------------------------------------------------------------
     // Steps
     // ---------------------------------------------------------------------
@@ -700,6 +791,23 @@ contract BankSettlementTest is DomainTestBase {
     /// @dev The key the pool locks a payment order under: one lock per order.
     function _requestKey(uint256 requestId) internal view returns (bytes32) {
         return keccak256(abi.encode(address(bankA), requestId));
+    }
+
+    function _ledgerB() internal view returns (BridgedERC20) {
+        return nsBridgeB.bridgedTokens(address(usd));
+    }
+
+    /// @dev `who` funds a Bank B account: USD locked on the L1, delivered to domain B.
+    function _depositUsd(address who, uint256 amount) internal {
+        usd.mint(who, amount);
+        vm.deal(who, 1 ether);
+        vm.recordLogs();
+        vm.startPrank(who);
+        usd.approve(address(l1BridgeB), amount);
+        l1BridgeB.bridgeToDomain{value: DELIVERY_FEE}(who, address(usd), amount);
+        vm.stopPrank();
+        _deliver(_recordedDelivery());
+        assertEq(_ledgerB().balanceOf(who), amount);
     }
 
     function _ledgerA() internal view returns (BridgedERC20) {

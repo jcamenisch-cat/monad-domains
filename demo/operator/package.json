@@ -8,6 +8,7 @@
     "operator": "tsx src/operator-cli.ts",
     "start": "tsx src/operator-cli.ts",
     "deploy": "tsx src/deploy-cli.ts",
+    "local": "tsx src/local/local-cli.ts",
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },

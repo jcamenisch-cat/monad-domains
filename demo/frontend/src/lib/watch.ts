@@ -210,9 +210,8 @@ export async function trackPayment(
               title: "KYC inquiry proven on the hub and forwarded to domain B",
               detail: `hub.relayDomainMessage verified the inquiry against domain A's attested anchor and queued it for domain ${CHAIN_B}`,
               publicView:
-                `the inquiry travels in clear: Bank A -> Bank B, order #${order.requestId}, payer ${short(order.user)}, recipient ${short(order.recipient)}, ${fmt(order.amountOut)} $. ` +
-                "This demo's hub routes domain messages unencrypted; the whitepaper encrypts them for the destination domain",
-              publicLeak: true,
+                "an encrypted message from domain A to domain B: domain A's spoke sealed it to domain B's viewing key, " +
+                "so sender, recipient, payer and amount stay private",
               publicTxHash: log.transactionHash ?? undefined,
             });
             running(3, "B", "Bank B", "Waiting for the protocol to deliver the inquiry to Bank B", "the node injects the forwarded message as a system transaction on domain B");
@@ -221,8 +220,7 @@ export async function trackPayment(
               seq: 4, zone: "L1", actor: "Relayer", status: "done", txHash: log.transactionHash ?? undefined,
               title: "KYC reply proven on the hub and forwarded to domain A",
               detail: `hub.relayDomainMessage verified the reply against domain B's attested anchor and queued it for domain ${CHAIN_A}`,
-              publicView: `the reply travels in clear: Bank B -> Bank A, order #${order.requestId}, approved or denied`,
-              publicLeak: true,
+              publicView: "an encrypted message from Bank B to Bank A, the same size as the inquiry: the KYC answer stays private",
               publicTxHash: log.transactionHash ?? undefined,
             });
             running(5, "A", "Bank A", "Waiting for the protocol to deliver the reply to Bank A", "system transaction on domain A");

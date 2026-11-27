@@ -4,10 +4,13 @@ import { type Identity } from "../lib/account";
 import { l1 } from "../lib/chain";
 import { fmtAmount, onboard, type Step } from "../lib/flows";
 import { MonadLogo } from "../MonadLogo";
+import DomainFeed from "./DomainFeed";
+import HubFeed from "./HubFeed";
+import FlowDiagram from "./FlowDiagram";
 import ChainFeed from "./TransactionFeed";
-import ClassicView from "./ClassicView";
+import ClassicView, { ClassicFooter } from "./ClassicView";
 import { CUSTOMERS, addressOf, identityFor, type Customer } from "./customers";
-import { DESTINATIONS, LEDGERS, LEDGER_ORDER, balanceOn, costOf, describeRoute, fetchWalletBalances, poolCanSwap, sendRoute, type Ledger, type WalletBalances } from "./send";
+import { CURRENCY_GROUPS, DESTINATIONS, LEDGERS, balanceOn, costOf, describeRoute, fetchWalletBalances, poolCanSwap, sendRoute, type Ledger, type WalletBalances } from "./send";
 import "./demo.css";
 
 function short(address: string) {
@@ -35,6 +38,100 @@ function CopyAddress({ address }: { address: Address }) {
 /** The shared step texts speak to "you"; a wallet shows them for its company. */
 function forCompany(text: string, name: string): string {
   return text.replace(/\byour\b/g, `${name}'s`).replace(/\bYour\b/g, `${name}'s`).replace(/\byou\b/gi, name);
+}
+
+/** The send form's ledger options, grouped by currency; `only` limits them to these ledgers. */
+function LedgerOptions({ only }: { only?: Ledger[] }) {
+  return (
+    <>
+      {CURRENCY_GROUPS.map((group) => {
+        const ledgers = group.ledgers.filter((l) => !only || only.includes(l));
+        return ledgers.length === 0 ? null : (
+          <optgroup key={group.label} label={group.label}>
+            {ledgers.map((l) => (
+              <option key={l} value={l}>
+                {LEDGERS[l].label}
+              </option>
+            ))}
+          </optgroup>
+        );
+      })}
+    </>
+  );
+}
+
+interface TokenGroup {
+  key: string;
+  name: string;
+  unit: string;
+  holdings: { where: string; kind: string; amount: bigint | undefined }[];
+}
+
+/** One line per token with the total; tokens held on several networks expand into one line each. */
+function TokenRow({ token, loaded }: { token: TokenGroup; loaded: boolean }) {
+  const [open, setOpen] = useState(false);
+  const total = token.holdings.reduce((sum, h) => sum + (h.amount ?? 0n), 0n);
+  const icon = token.unit === "MON" ? "M" : token.unit;
+  const amount = (value: bigint) => (
+    <span className="wallet-item-amount">
+      {loaded ? fmtAmount(value) : "–"}
+      <span className="wallet-row-unit"> {token.unit}</span>
+    </span>
+  );
+
+  const only = token.holdings.length === 1 ? token.holdings[0] : undefined;
+  if (only) {
+    return (
+      <li className="wallet-item">
+        <span className="wallet-icon" aria-hidden>{icon}</span>
+        <span className="wallet-item-name">
+          {token.name}
+          <span className="wallet-item-where">{only.where} · {only.kind}</span>
+        </span>
+        {amount(total)}
+        <span className="wallet-chevron-space" aria-hidden />
+      </li>
+    );
+  }
+
+  return (
+    <li className={`wallet-token${open ? " open" : ""}`}>
+      <button type="button" className="wallet-item wallet-token-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="wallet-icon" aria-hidden>{icon}</span>
+        <span className="wallet-item-name">
+          {token.name}
+          <span className="wallet-item-where">
+            {token.holdings.map((h) => h.where).join(" · ")}
+          </span>
+        </span>
+        {amount(total)}
+        <svg className="wallet-chevron" viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+          <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open && (
+        <ul className="wallet-holdings">
+          {token.holdings.map((h) => {
+            const value = h.amount ?? 0n;
+            const share = loaded && total > 0n ? Number((value * 1000n) / total) / 10 : 0;
+            return (
+              <li key={h.where} className="wallet-holding">
+                <span className={`wallet-net-dot${h.kind === "Private domain" ? " private" : ""}`} aria-hidden />
+                <span className="wallet-item-name">
+                  {h.where}
+                  <span className="wallet-item-where">{h.kind}</span>
+                </span>
+                <span className="wallet-holding-bar" aria-hidden>
+                  <span style={{ width: `${share}%` }} />
+                </span>
+                {amount(value)}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </li>
+  );
 }
 
 /** Who receives: the other company, this company itself (another of its accounts), or any address. */
@@ -130,7 +227,19 @@ function Wallet({ customer, counterpart }: { customer: Customer; counterpart: Cu
   const hasGas = b != null && b.mon > 10n ** 16n;
   const covered = b != null && cost != null && balanceOn(from, b) >= cost;
   const pointless = from === to && recipient != null && recipient.toLowerCase() === address.toLowerCase();
-  const canSend = !busy && !offline && hasGas && covered && recipient != null && !pointless;
+  // Why Send is greyed out, in the order a person would fix it; empty when it can be pressed.
+  const blockers: string[] = [];
+  if (offline) blockers.push("The node cannot be reached.");
+  else if (busy) blockers.push("Wait until the current transaction is done.");
+  else if (!b) blockers.push("Balances are still loading.");
+  else {
+    if (amountWei == null) blockers.push("Enter an amount above 0.");
+    if (recipient == null) blockers.push(recipientInput.trim() === "" ? "Enter the recipient's address." : "That is not an address.");
+    if (pointless) blockers.push("That is the same account - choose another recipient or destination.");
+    if (cost != null && !covered) blockers.push(`Not enough: ${fmtAmount(balanceOn(from, b))} ${fromUnit} at ${LEDGERS[from].label}.`);
+    if (!hasGas) blockers.push("No MON for gas - get test funds first.");
+  }
+  const canSend = blockers.length === 0;
 
   const send = async () => {
     if (!b || amountWei == null || recipient == null) return;
@@ -154,13 +263,27 @@ function Wallet({ customer, counterpart }: { customer: Customer; counterpart: Cu
   };
 
   const needsFunds = b != null && (b.mon <= 10n ** 16n || b.userTierA === 0);
-  // Every account this company holds, and how many tokens are in it.
-  const accounts: { name: string; where: string; amount: bigint | undefined; unit: string }[] = [
-    { name: "Euro", where: "Bank A", amount: b?.userEurOnA, unit: "€" },
-    { name: "US Dollar", where: "Bank B", amount: b?.userUsdOnB, unit: "$" },
-    { name: "Euro", where: "Monad", amount: b?.eurL1, unit: "€" },
-    { name: "US Dollar", where: "Monad", amount: b?.usdL1, unit: "$" },
-    { name: "Monad", where: "Monad · gas", amount: b?.mon, unit: "MON" },
+  // Each token once, with its total; expanding it shows where the tokens are held.
+  const tokens: TokenGroup[] = [
+    {
+      key: "eur",
+      name: "Euro",
+      unit: "€",
+      holdings: [
+        { where: "Bank A", kind: "Private domain", amount: b?.userEurOnA },
+        { where: "Monad", kind: "Public network", amount: b?.eurL1 },
+      ],
+    },
+    {
+      key: "usd",
+      name: "US Dollar",
+      unit: "$",
+      holdings: [
+        { where: "Bank B", kind: "Private domain", amount: b?.userUsdOnB },
+        { where: "Monad", kind: "Public network", amount: b?.usdL1 },
+      ],
+    },
+    { key: "mon", name: "Monad", unit: "MON", holdings: [{ where: "Monad", kind: "Gas", amount: b?.mon }] },
   ];
 
   return (
@@ -174,20 +297,8 @@ function Wallet({ customer, counterpart }: { customer: Customer; counterpart: Cu
       </header>
 
       <ul className="wallet-list">
-        {accounts.map((a) => (
-          <li key={`${a.unit}-${a.where}`} className="wallet-item">
-            <span className="wallet-icon" aria-hidden>
-              {a.unit === "MON" ? "M" : a.unit}
-            </span>
-            <span className="wallet-item-name">
-              {a.name}
-              <span className="wallet-item-where">{a.where}</span>
-            </span>
-            <span className="wallet-item-amount">
-              {b ? fmtAmount(a.amount ?? 0n) : "–"}
-              <span className="wallet-row-unit"> {a.unit}</span>
-            </span>
-          </li>
+        {tokens.map((t) => (
+          <TokenRow key={t.key} token={t} loaded={b != null} />
         ))}
       </ul>
 
@@ -196,11 +307,7 @@ function Wallet({ customer, counterpart }: { customer: Customer; counterpart: Cu
           <label className="wallet-field">
             <span className="field-label">From</span>
             <select value={from} onChange={(e) => chooseFrom(e.target.value as Ledger)} disabled={busy}>
-              {LEDGER_ORDER.map((l) => (
-                <option key={l} value={l}>
-                  {LEDGERS[l].label}
-                </option>
-              ))}
+              <LedgerOptions />
             </select>
           </label>
           <span className="wallet-arrow" aria-hidden>
@@ -209,11 +316,7 @@ function Wallet({ customer, counterpart }: { customer: Customer; counterpart: Cu
           <label className="wallet-field">
             <span className="field-label">To</span>
             <select value={to} onChange={(e) => setTo(e.target.value as Ledger)} disabled={busy}>
-              {LEDGER_ORDER.filter((l) => DESTINATIONS[from].includes(l)).map((l) => (
-                <option key={l} value={l}>
-                  {LEDGERS[l].label}
-                </option>
-              ))}
+              <LedgerOptions only={DESTINATIONS[from]} />
             </select>
           </label>
           <label className="wallet-field">
@@ -246,20 +349,25 @@ function Wallet({ customer, counterpart }: { customer: Customer; counterpart: Cu
               </span>
             </label>
           )}
-          <p className="wallet-send-note">
-            {describeRoute(from, to, directSwap)}
-            {b && cost != null && !covered && ` Not enough: ${fmtAmount(balanceOn(from, b))} ${fromUnit} at ${LEDGERS[from].label}.`}
-            {b && !hasGas && " No MON for gas - get test funds first."}
-            {pointless && " That is the same account - choose another recipient or destination."}
-            {recipientKind === "other" && recipientInput.trim() !== "" && recipient == null && " That is not an address."}
-          </p>
+          <p className="wallet-send-note">{describeRoute(from, to, directSwap)}</p>
+          {blockers.length > 0 && !busy && (
+            <p className="wallet-send-blocked" id={`send-blocked-${customer.id}`} role="status">
+              <span className="wallet-send-blocked-label">Can't send yet:</span> {blockers.join(" ")}
+            </p>
+          )}
         </div>
       )}
 
       <div className="wallet-actions">
         {sending ? (
           <>
-            <button className="btn primary" onClick={send} disabled={!canSend}>
+            <button
+              className="btn primary"
+              onClick={send}
+              disabled={!canSend}
+              title={canSend ? undefined : blockers.join(" ")}
+              aria-describedby={canSend || busy ? undefined : `send-blocked-${customer.id}`}
+            >
               Send
             </button>
             <button className="btn ghost" onClick={() => setSending(false)} disabled={busy}>
@@ -271,7 +379,12 @@ function Wallet({ customer, counterpart }: { customer: Customer; counterpart: Cu
             <button className={`btn${needsFunds ? " primary" : ""}`} onClick={getFunds} disabled={busy || offline || !b}>
               Get test funds
             </button>
-            <button className={`btn${needsFunds ? "" : " primary"}`} onClick={() => setSending(true)} disabled={busy || offline || !b}>
+            <button
+              className={`btn${needsFunds ? "" : " primary"}`}
+              onClick={() => setSending(true)}
+              disabled={busy || offline || !b}
+              title={offline ? "The node cannot be reached." : busy ? "Wait until the current transaction is done." : !b ? "Balances are still loading." : undefined}
+            >
               Send
             </button>
           </>
@@ -313,6 +426,11 @@ export default function App() {
           <MonadLogo className="brand-logo" />
           <span className="brand-product">Private Settlement Domains</span>
         </div>
+        <nav className="topnav" aria-label="Sections">
+          <a href="#transact">Transact</a>
+          <a href="#explorer">Explorers</a>
+          <a href="#message-flows">Message flows</a>
+        </nav>
         <div className="badges">
           <div className={`node-badge${offline ? " offline" : ""}`}>
             <span className="pulse" />
@@ -331,17 +449,33 @@ export default function App() {
       <div className="page wallets-page">
         <header className="masthead">
           <h1 className="title">
-            Two companies, two wallets, <em>their own accounts.</em>
+            Cross-Domain Payments using Shared Liquidity FX
           </h1>
         </header>
+        <ClassicView />
+        <h2 className="section-heading" id="transact">
+          Use these wallets to make payments and see the resulting transactions in the <a href="#explorer">explorers</a>
+        </h2>
         <main className="split">
           {CUSTOMERS.map((c) => (
             <Wallet key={c.id} customer={c} counterpart={CUSTOMERS.find((o) => o.id !== c.id)!} />
           ))}
         </main>
-        <ChainFeed />
+        <div id="explorer" className="section-anchor">
+          <h2 className="section-heading">Explorers</h2>
+          <ChainFeed />
+          <HubFeed />
+          <div className="domain-feeds">
+            <DomainFeed zone="A" />
+            <DomainFeed zone="B" />
+          </div>
+        </div>
+        <div id="message-flows" className="section-anchor">
+          <h2 className="section-heading">Message Flows</h2>
+          <FlowDiagram />
+        </div>
+        <ClassicFooter />
       </div>
-      <ClassicView />
     </>
   );
 }

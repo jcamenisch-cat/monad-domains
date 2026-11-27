@@ -2,6 +2,9 @@
 cache/
 out/
 
+# Local test deployment (demo/operator: npm run local)
+deployments/local.json
+
 # Deployment broadcast logs
 broadcast/
 

@@ -26,34 +26,35 @@ const proxy = {
   },
 } as const;
 
+/** The sub-pages live in folders: /demo and /simple redirect to /demo/ and /simple/. */
+function trailingSlash(req: { url?: string }, res: { writeHead: (s: number, h: Record<string, string>) => { end: () => void } }, next: () => void) {
+  const page = ["/demo", "/simple"].find((p) => req.url === p || req.url?.startsWith(`${p}?`));
+  if (page) res.writeHead(301, { location: req.url!.replace(page, `${page}/`) }).end();
+  else next();
+}
+
 export default defineConfig({
   plugins: [
     react(),
     {
-      // /demo -> /demo/ in dev and preview, as server.mjs does in production.
-      name: "demo-trailing-slash",
+      // /demo -> /demo/ and /simple -> /simple/ in dev and preview, as server.mjs does in production.
+      name: "page-trailing-slash",
       configureServer(server) {
-        server.middlewares.use((req, res, next) => {
-          if (req.url === "/demo" || req.url?.startsWith("/demo?")) {
-            res.writeHead(301, { location: req.url.replace("/demo", "/demo/") }).end();
-          } else next();
-        });
+        server.middlewares.use(trailingSlash);
       },
       configurePreviewServer(server) {
-        server.middlewares.use((req, res, next) => {
-          if (req.url === "/demo" || req.url?.startsWith("/demo?")) {
-            res.writeHead(301, { location: req.url.replace("/demo", "/demo/") }).end();
-          } else next();
-        });
+        server.middlewares.use(trailingSlash);
       },
     },
   ],
-  // Two pages: the main demo at / and a second frontend at /demo/ (demo/index.html).
+  // Pages: the two-wallet demo at / (index.html) and also at /demo/ (demo/index.html), the
+  // single-account walkthrough at /simple/ (simple/index.html).
   build: {
     rollupOptions: {
       input: {
         main: resolve(__dirname, "index.html"),
         demo: resolve(__dirname, "demo/index.html"),
+        simple: resolve(__dirname, "simple/index.html"),
       },
     },
   },

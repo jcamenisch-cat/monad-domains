@@ -13,5 +13,5 @@
     "noEmit": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "scripts", "vite.config.ts", "../../deployments/*.json"]
+  "include": ["src", "scripts", "test", "vite.config.ts", "../../deployments/*.json"]
 }

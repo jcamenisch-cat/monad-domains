@@ -34,7 +34,10 @@ export interface DemoDeployment {
   /** Pool rate: 1 EUR = num/den USD. */
   rate: { num: string; den: string };
   tokens: { eur: Address; usd: Address };
+  /** The € -> $ pool: Bank A pays € into it, $ go to Bank B. */
   pool: Address;
+  /** The $ -> € pool (the same contract, tokens reversed): Bank B pays $ into it, € go to Bank A. */
+  reversePool?: Address;
   /** Account that operates both banks and may lock pool liquidity. */
   bankOperator: Address;
   domains: { A: DemoDomain; B: DemoDomain };

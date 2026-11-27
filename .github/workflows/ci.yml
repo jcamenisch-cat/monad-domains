@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           submodules: recursive
 
@@ -38,12 +38,12 @@ jobs:
         working-directory: offchain
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: offchain/package-lock.json
 
@@ -60,12 +60,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: |
             offchain/package-lock.json
@@ -80,6 +80,79 @@ jobs:
         run: npm ci && npm run typecheck && npm test
         working-directory: demo/operator
 
-      - name: Frontend - install, typecheck, build
-        run: npm ci && npm run build
+      - name: Frontend - install, typecheck, test, build
+        run: npm ci && npm test && npm run build
         working-directory: demo/frontend
+
+  demo-e2e:
+    # The whole demo on the local backend (anvil chains behind a stand-in for the node, see
+    # demo/operator/src/local): the payment end to end, a KYC denial, then the page in Chromium.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
+      - name: Build contracts
+        run: forge build
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            offchain/package-lock.json
+            demo/operator/package-lock.json
+            demo/frontend/package-lock.json
+
+      - name: Install
+        run: |
+          (cd offchain && npm ci)
+          (cd demo/operator && npm ci)
+          (cd demo/frontend && npm ci && npx playwright install --with-deps chromium)
+
+      - name: Start the local backend
+        working-directory: demo/operator
+        run: |
+          nohup npm run local > "$RUNNER_TEMP/local.log" 2>&1 &
+          for i in $(seq 1 180); do
+            grep -q "ready:" "$RUNNER_TEMP/local.log" && exit 0
+            grep -qE "exited with|Error" "$RUNNER_TEMP/local.log" && break
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/local.log"; exit 1
+
+      - name: Payment end to end
+        working-directory: demo/frontend
+        run: |
+          export VITE_DEPLOYMENT_JSON="$(cat ../../deployments/local.json)"
+          RPC_URL=http://127.0.0.1:8787/rpc OPERATOR_URL=http://127.0.0.1:8787 npm run e2e
+
+      - name: KYC denial and refund
+        working-directory: demo/frontend
+        run: |
+          export VITE_DEPLOYMENT_JSON="$(cat ../../deployments/local.json)"
+          DENY_KYC=1 RPC_URL=http://127.0.0.1:8787/rpc OPERATOR_URL=http://127.0.0.1:8787 npm run e2e
+
+      - name: The page in Chromium
+        working-directory: demo/frontend
+        run: |
+          nohup npm run dev:local > "$RUNNER_TEMP/vite.log" 2>&1 &
+          until curl -sf http://localhost:5173/ > /dev/null; do sleep 2; done
+          DEMO_URL=http://localhost:5173 npm run e2e:browser
+
+      - name: The wallets, every route
+        working-directory: demo/frontend
+        run: DEMO_URL=http://localhost:5173 npm run e2e:wallets
+
+      - name: Backend log
+        if: failure()
+        run: cat "$RUNNER_TEMP/local.log" "$RUNNER_TEMP/vite.log" 2>/dev/null || true

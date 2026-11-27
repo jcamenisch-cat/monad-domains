@@ -44,6 +44,8 @@ npm install
 OPERATOR_URL=http://127.0.0.1:8787 npm run dev   # http://localhost:5173
 ```
 
+Pages: the two-wallet demo at `/` (also at `/demo`), the single-account walkthrough at `/simple`.
+
 Production: `npm run build` then `OPERATOR_URL=... PORT=... npm run start` runs
 `server.mjs`, a small Node server that serves `dist/` and proxies the same paths. The
 `demo/Dockerfile.frontend` packages exactly that for Railway. Set `DEMO_PASSWORD` (and
@@ -55,7 +57,7 @@ optionally `DEMO_USER`, default `demo`) to put the page behind HTTP Basic auth.
 OPERATOR_URL=... npm run e2e                          # headless: onboard, deposit, pay, assert balances
 EXPIRE_LOCK=1 OPERATOR_URL=... npm run e2e            # the timeout / refund path
 DENY_KYC=1 OPERATOR_URL=... npm run e2e               # Bank B denies an unverified recipient, Bank A refunds
-DEMO_URL=http://localhost:5173 npm run e2e:browser    # drives the real page in headless Chromium
+DEMO_URL=http://localhost:5173 npm run e2e:browser    # drives the /simple page in headless Chromium
 ```
 
 Both use a fresh random key each run (`SESSION_KEY=0x...` reuses one). Against a

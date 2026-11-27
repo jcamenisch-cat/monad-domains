@@ -1,7 +1,7 @@
 # Demo operator service: relayer for both domains, Bank A's back office, onboarding faucet,
 # HTTP API and RPC gateway. Build context is the repository root (it needs offchain/ and
 # deployments/). openssh-client backs the optional RPC_SSH_* port-forward to the node.
-FROM node:20-alpine
+FROM node:24-alpine
 RUN apk add --no-cache openssh-client
 WORKDIR /app
 COPY offchain/package.json offchain/package-lock.json ./offchain/

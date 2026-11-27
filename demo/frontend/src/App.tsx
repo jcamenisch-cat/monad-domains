@@ -62,11 +62,11 @@ function LockGlyph() {
   );
 }
 
-const STEP_COUNT: Record<FlowKind, number> = { onboard: 2, deposit: 3, payment: PAYMENT_STEPS };
+const STEP_COUNT: Record<FlowKind, number> = { onboard: 3, deposit: 3, payment: PAYMENT_STEPS };
 
 /** Which rail segment carries the value/message for a running step. */
 function edgeFor(flow: FlowKind, step: Step, expireLock: boolean): Edge {
-  if (flow === "onboard") return step.seq === 1 ? "L1B" : null;
+  if (flow === "onboard") return step.seq === 1 ? "L1B" : step.seq === 2 ? "L1A" : null;
   if (flow === "deposit") return "L1A";
   const s = step.seq;
   if (s <= 2) return "AL1"; // order + inquiry head to the L1
@@ -763,6 +763,10 @@ export default function App() {
               ))}
             </div>
             {VIEWERS.find((v) => v.id === viewer)!.sees && <p className="viewer-sees">{VIEWERS.find((v) => v.id === viewer)!.sees}</p>}
+            <p className="viewer-sees">
+              The domains' total supply is shown to every viewer: anyone can infer it from the escrow on the public domain's ledgers (Domain A escrow, Domain B escrow), which
+              backs the wrapped € and $ one to one.
+            </p>
           </section>
 
           <main className="board" style={domainHeight ? ({ "--domain-body-height": `${domainHeight}px` } as React.CSSProperties) : undefined}>
@@ -775,7 +779,8 @@ export default function App() {
                   ))}
                 </AccountList>
                 <BalanceRow label="Bank A custody" value={balances?.custodyEurA ?? 0n} unit="€" double sealed={!reads("A", false)} />
-                <BalanceRow label="total supply" value={balances?.supplyEurA ?? 0n} unit="€" sealed={!reads("A", false)} />
+                {/* public for every viewer: it equals Domain A's escrow on the public € ledger */}
+                <BalanceRow label="total supply" value={balances?.supplyEurA ?? 0n} unit="€" />
               </LedgerGroup>
               <LedgerGroup name="KYC'd customer" middle="level" right="daily limit">
                 <AccountList>
@@ -823,7 +828,8 @@ export default function App() {
                     <BalanceRow key={h.address} label={accountLabel(h.address, reads("B", false))} copy={h.address} value={h.balance} unit="$" sealed={!reads("B", false)} />
                   ))}
                 </AccountList>
-                <BalanceRow label="total supply" value={balances?.supplyUsdB ?? 0n} unit="$" sealed={!reads("B", false)} />
+                {/* public for every viewer: it equals Domain B's escrow on the public $ ledger */}
+                <BalanceRow label="total supply" value={balances?.supplyUsdB ?? 0n} unit="$" />
               </LedgerGroup>
               <LedgerGroup name="KYC'd customer" middle="level" right="daily limit">
                 <AccountList>
@@ -843,7 +849,7 @@ export default function App() {
             </Station>
           </main>
           <div className={`current-tx${running ? " running" : ""}`} aria-live="polite">
-            <div className="current-tx-label">Current transaction</div>
+            <div className="current-tx-label">Current step</div>
             <div className="current-tx-body">
               {currentStep ? (
                 <>
@@ -1022,9 +1028,9 @@ export default function App() {
             <summary>How it works</summary>
             <p>
               Your account signs every transaction of yours: deposits on the Monad public network and domain transactions carried to the hub inside a
-              transaction, encrypted to the domain's viewing key. The KYC inquiry and reply are real cross-domain messages routed by the hub;
+              transaction, encrypted to the domain's viewing key. The KYC inquiry and reply are real cross-domain messages routed by the hub, sealed by Bank A's or Bank B's domain to the other domain's viewing key, so the hub and the public see only ciphertext;
               so are Bank A's lock request to the pool on the Monad public network and the pool's quote, on which Bank A pays - no bank key takes part in a payment.
-              The operators' service (open source, <code>npm run operator</code>) finalizes, attests and proves the messages and runs the faucet. Nothing is relayed by this page.
+              The operators' service (open source, <code>npm run operator</code>) attests the domains' checkpoints, proves the messages and runs the faucet. Nothing is relayed by this page.
             </p>
           </details>
           <details>

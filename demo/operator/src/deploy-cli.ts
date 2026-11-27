@@ -30,8 +30,9 @@ import { domainHttp, sequenceAndWait } from "./domain-tx.js";
  * Layers the bank demo on top of two registered domains (run `forge build` first):
  *
  *   L1:       DemoLedger EUR + USD, one DemoL1Bridge per domain (EUR allowed on A's, USD on
- *             B's), the LockingLiquidityPool (1 EUR = 1.2 USD) seeded with USD liquidity and
- *             with MON, from which it pays the delivery fees of the messages it sends;
+ *             B's), two LockingLiquidityPools - EUR -> USD (1 EUR = 1.2 USD) seeded with USD,
+ *             Bank A's; USD -> EUR at the same rate seeded with EUR, Bank B's - each also
+ *             seeded with MON, from which it pays the delivery fees of the messages it sends;
  *   domain A: DemoDomainBridge + L2Bank (EUR) - created by sequencing their creation
  *             transactions through the hub from the admin account;
  *   domain B: DemoDomainBridge + L2Bank (USD);
@@ -45,7 +46,7 @@ import { domainHttp, sequenceAndWait } from "./domain-tx.js";
  * be an operator of both domain RPCs: the script reads the contracts it creates.
  *
  *   L1_RPC_URL=... DOMAIN_A_RPC_URL=... DOMAIN_B_RPC_URL=... ADMIN_KEY=0x... [BANK_KEY=0x...] [DEPLOYMENT=testnet] \
- *   [POOL_USD_LIQUIDITY=1000000] [POOL_MON=50] [LOCK_TTL_SECONDS=600] [TIER_LIMITS=2000,25000] npm run deploy
+ *   [POOL_USD_LIQUIDITY=1000000] [POOL_EUR_LIQUIDITY=1000000] [POOL_MON=50] [LOCK_TTL_SECONDS=600] [TIER_LIMITS=2000,25000] npm run deploy
  */
 const RATE_NUM = 12n;
 const RATE_DEN = 10n;
@@ -64,6 +65,7 @@ async function main() {
   const base = loadDeployment<BaseDeployment & Partial<DemoDeployment>>(name);
   const poolUsd = parseEther(process.env.POOL_USD_LIQUIDITY ?? "1000000");
   const poolMon = parseEther(process.env.POOL_MON ?? "50");
+  const poolEur = parseEther(process.env.POOL_EUR_LIQUIDITY ?? "1000000");
   const lockTtl = BigInt(process.env.LOCK_TTL_SECONDS ?? "600");
   /** Daily limit of KYC tiers 1, 2, ... at both banks (whole € / $). */
   const tierLimits = (process.env.TIER_LIMITS ?? "2000,25000").split(",").map((v) => parseEther(v.trim()));
@@ -130,11 +132,23 @@ async function main() {
   );
   await confirm(await wallet.writeContract({ address: usd, abi: ERC20_ABI, functionName: "mint", args: [pool, poolUsd] }), "pool USD liquidity");
   await confirm(await wallet.sendTransaction({ to: pool, value: poolMon }), `pool delivery fees (${formatEther(poolMon)} MON)`);
+  // The way back: $ in from Bank B's bridge, € out through Bank A's, at the inverse rate.
+  const reversePool = await deployed(
+    await wallet.deployContract({
+      abi: poolArt.abi,
+      bytecode: poolArt.bytecode,
+      args: [usd, eur, RATE_DEN, RATE_NUM, l1BridgeB, l1BridgeA, lockTtl],
+    }),
+    "LockingLiquidityPool $ -> €",
+  );
+  await confirm(await wallet.writeContract({ address: eur, abi: ERC20_ABI, functionName: "mint", args: [reversePool, poolEur] }), "reverse pool EUR liquidity");
+  await confirm(await wallet.sendTransaction({ to: reversePool, value: poolMon }), `reverse pool delivery fees (${formatEther(poolMon)} MON)`);
   await confirm(await wallet.writeContract({ address: l1BridgeA, abi: DEMO_L1_BRIDGE_ABI, functionName: "setTokenAllowed", args: [eur, true] }), "allow EUR on A");
   await confirm(await wallet.writeContract({ address: l1BridgeB, abi: DEMO_L1_BRIDGE_ABI, functionName: "setTokenAllowed", args: [usd, true] }), "allow USD on B");
 
   // --- Domain contracts, created by sequencing their creation transactions.
-  const domainContracts = async (domain: BaseDeployment["domains"]["A"], l1Bridge: Address, token: Address, label: string) => {
+  /** A bank pays through its own pool: Bank A € -> $, Bank B $ -> €, each mirroring its pool's rate. */
+  const domainContracts = async (domain: BaseDeployment["domains"]["A"], l1Bridge: Address, token: Address, label: string, bankPool: Address, rate: [bigint, bigint]) => {
     const rpc = domainRpcUrl(domain.chainId, process.env[`DOMAIN_${label}_RPC_URL`]);
     const client: PublicClient = createPublicClient({ transport: domainHttp(rpc, await signDomainAccessToken(adminKey, BigInt(domain.chainId))) });
     const create = async (data: Hex, what: string): Promise<Address> => {
@@ -160,14 +174,14 @@ async function main() {
       encodeDeployData({
         abi: bankArt.abi,
         bytecode: bankArt.bytecode,
-        args: [domain.spoke, domainBridge, token, pool, RATE_NUM, RATE_DEN, bank.address],
+        args: [domain.spoke, domainBridge, token, bankPool, rate[0], rate[1], bank.address],
       }),
       `L2Bank ${label}`,
     );
     return { rpc, client, domainBridge, bank: bankAddress };
   };
-  const a = await domainContracts(base.domains.A, l1BridgeA, eur, "A");
-  const b = await domainContracts(base.domains.B, l1BridgeB, usd, "B");
+  const a = await domainContracts(base.domains.A, l1BridgeA, eur, "A", pool, [RATE_NUM, RATE_DEN]);
+  const b = await domainContracts(base.domains.B, l1BridgeB, usd, "B", reversePool, [RATE_DEN, RATE_NUM]);
 
   // --- Wiring.
   await confirm(await wallet.writeContract({ address: l1BridgeA, abi: DEMO_L1_BRIDGE_ABI, functionName: "registerDomainBridge", args: [a.domainBridge] }), "register domain bridge A");
@@ -201,6 +215,7 @@ async function main() {
     await bankCall(base.domains.B, b.client, b.bank, data, "B", `tier ${i + 1} limit ${formatEther(limit)} $`);
   }
   await confirm(await wallet.writeContract({ address: pool, abi: POOL_ABI, functionName: "setPayerBank", args: [a.bank] }), "pool payer bank A");
+  await confirm(await wallet.writeContract({ address: reversePool, abi: POOL_ABI, functionName: "setPayerBank", args: [b.bank] }), "reverse pool payer bank B");
 
   // --- Viewing keys: a spoke seals a message to another domain with that domain's key, which
   // the hub sends it as an L1 message.
@@ -244,6 +259,7 @@ async function main() {
     rate: { num: RATE_NUM.toString(), den: RATE_DEN.toString() },
     tokens: { eur, usd },
     pool,
+    reversePool,
     bankOperator: bank.address,
     domains: { A: demoDomain(base.domains.A, l1BridgeA, a, eur), B: demoDomain(base.domains.B, l1BridgeB, b, usd) },
   };

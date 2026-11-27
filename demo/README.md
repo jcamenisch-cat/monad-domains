@@ -46,6 +46,19 @@ from the operator keys are sequenced one after the other by a single loop; concu
 sends from one key are ordered by viem's nonce manager. See `operator/.env.example` for every
 variable and `Dockerfile.operator` for the Railway image.
 
+## Run it locally
+
+For trying changes to the page without a Monad node: `npm run local` in `demo/operator` (needs
+`anvil` and `forge build` at the repository root) starts anvil chains for Monad and both
+domains behind one RPC that mimics the node, deploys the hub, registers both domains, deploys
+the demo contracts and starts the operator on port 8787. Then `npm run dev:local` in
+`demo/frontend` serves the page on port 5173. Everything starts from scratch on each run.
+
+The stand-in node derives each domain block from the hub's events, as the execution client
+does. It does **not** encrypt messages between domains: the encryption precompile is replaced
+by `src/demo/LocalDomainEncryption.sol`, which only masks them with the destination's public
+viewing key. Sequenced transactions are real HPKE ciphertext.
+
 ## Railway
 
 Step-by-step runbook: [`RAILWAY.md`](./RAILWAY.md). In short, both services build from the repository root (they need `deployments/`); the images were

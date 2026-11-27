@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { isAddress, parseEther, zeroAddress, type Address, type Hex } from "viem";
+import { isAddress, parseEther, zeroAddress, type Address } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { short, type Identity } from "../lib/account";
 import { ALDER, BRIGHTLINE, addressOf, identityFor } from "./customers";
 import { l1 } from "../lib/chain";
-import { CHAIN_A, CHAIN_B, EXPLORER, RATE_DEN, RATE_NUM, deployment, quoteEurIn } from "../lib/deployment";
+import { CHAIN_A, CHAIN_B, RATE_DEN, RATE_NUM, deployment, quoteEurIn } from "../lib/deployment";
 import { depositToA, fetchBalances, filePaymentOrder, fmt, fmtAmount, onboard, type Balances, type Step } from "../lib/flows";
 import { fetchAccounts, fetchBankBook, type BankBook } from "../lib/customers";
-import { PAYMENT_STEPS, trackPayment } from "../lib/watch";
+import { trackPayment } from "../lib/watch";
 
 type FlowKind = "onboard" | "deposit" | "payment";
 
@@ -34,30 +34,9 @@ const VIEWERS: { id: Viewer; label: string; sees: string }[] = [
   { id: "bankA", label: "Bank A", sees: "All of domain A - Bank A runs it. Domain B stays dark to Bank A." },
   { id: "bankB", label: "Bank B", sees: "All of domain B - Bank B runs it. Domain A stays dark to Bank B." },
   { id: "auditor", label: "Auditor", sees: "All of both domains, read-only - both banks let their auditor read their ledgers." },
-  { id: "public", label: "Public", sees: "Anyone: the Monad public network in full, the domains only as ciphertext - and whatever crosses the Monad public network. The step list shows what each step reveals." },
+  { id: "public", label: "Public", sees: "Anyone: the Monad public network in full, the domains only as ciphertext - and whatever crosses the Monad public network." },
 ];
 
-const VIEWER_KEY = "demo.split.viewer";
-
-function loadViewer(): Viewer {
-  try {
-    const stored = localStorage.getItem(VIEWER_KEY);
-    if (VIEWERS.some((v) => v.id === stored)) return stored as Viewer;
-  } catch {
-    // storage unavailable: start from the sender's view
-  }
-  return "alder";
-}
-
-/** The shared step texts speak to "you"; here the sender is Alder & Co. */
-function asAlder(text: string): string {
-  return text
-    .replace(/\bYou are\b/g, `${ALDER.name} is`)
-    .replace(/\byour\b/g, `${ALDER.name}'s`)
-    .replace(/\bYour\b/g, `${ALDER.name}'s`)
-    .replace(/\byou\b/g, ALDER.name)
-    .replace(/\bYou\b/g, ALDER.name);
-}
 
 function LockGlyph() {
   return (
@@ -68,11 +47,9 @@ function LockGlyph() {
   );
 }
 
-const STEP_COUNT: Record<FlowKind, number> = { onboard: 2, deposit: 3, payment: PAYMENT_STEPS };
-
 /** Which rail segment carries the value/message for a running step. */
 function edgeFor(flow: FlowKind, step: Step, expireLock: boolean): Edge {
-  if (flow === "onboard") return step.seq === 1 ? "L1B" : null;
+  if (flow === "onboard") return step.seq === 1 ? "L1B" : step.seq === 2 ? "L1A" : null;
   if (flow === "deposit") return "L1A";
   const s = step.seq;
   if (s <= 2) return "AL1"; // order + inquiry head to the L1
@@ -352,18 +329,6 @@ function Rail({ edge, atomic }: { edge: Edge; atomic: boolean }) {
   );
 }
 
-function TxLink({ hash, zone }: { hash?: Hex; zone: "A" | "L1" | "B" }) {
-  if (!hash) return null;
-  if (zone === "L1" && EXPLORER) {
-    return (
-      <a href={`${EXPLORER}/tx/${hash}`} target="_blank" rel="noreferrer" title={hash}>
-        {short(hash)}
-      </a>
-    );
-  }
-  return <span title={hash}>{short(hash)}</span>;
-}
-
 /** The main page's full view (account, three domains, actions, steps), shown below the wallets. */
 export default function ClassicView() {
   // Alder & Co. sends; Brightline Ltd. is the recipient unless another address is entered.
@@ -385,16 +350,9 @@ export default function ClassicView() {
     if (next === "deny") setRecipientInput(privateKeyToAccount(generatePrivateKey()).address);
     else if (denyKyc) setRecipientInput("");
   };
-  const [viewer, setViewerState] = useState<Viewer>(loadViewer);
+  // Every visit starts with the public view: what anyone sees of the three domains.
+  const [viewer, setViewer] = useState<Viewer>("public");
   const [domainBodyA, domainBodyB, domainHeight] = useEqualHeight();
-  const setViewer = (next: Viewer) => {
-    setViewerState(next);
-    try {
-      localStorage.setItem(VIEWER_KEY, next);
-    } catch {
-      // not remembered across visits; the switch still works
-    }
-  };
   const [steps, setSteps] = useState<Step[]>([]);
   const [flow, setFlow] = useState<FlowKind | null>(null);
   const [busy, setBusy] = useState(false);
@@ -538,8 +496,6 @@ export default function ClassicView() {
   );
 
   const running = steps.find((s) => s.status === "running");
-  // The transaction shown in the three-domains view: the step running now, else the last one done.
-  const currentStep = running ?? steps[steps.length - 1];
   const edge: Edge = busy && running && flow ? edgeFor(flow, running, expireLock) : null;
   const atomicLive = !!(running?.atomic && busy);
   const activeZone = busy ? running?.zone : undefined;
@@ -577,7 +533,6 @@ export default function ClassicView() {
   const nameOf = (address: Address | null | undefined) => (same(address, self) ? ALDER.name : same(address, brightline) ? BRIGHTLINE.name : null);
   const reads = (zone: "A" | "B", owner: Owner) =>
     viewer === "auditor" || viewer === (zone === "A" ? "bankA" : "bankB") || (owner != null && viewer === owner);
-  const publicMode = viewer === "public";
 
   // The other accounts on a bank's books, after the one shown on top; an account the viewer
   // may not read keeps its row (so the list is the same for every viewer) but not its address.
@@ -597,29 +552,7 @@ export default function ClassicView() {
 
   return (
     <>
-      <div className="page classic">
-        <div className="ledger-view panel" role="region" aria-labelledby="ledger-view-title">
-          <h2 className="panel-title ledger-view-title" id="ledger-view-title">
-            Three domains - who sees what
-          </h2>
-          <section className="viewer" aria-label="Viewing as">
-            <span className="field-label">Viewing as</span>
-            <div className="segmented" role="radiogroup" aria-label="Viewing as">
-              {VIEWERS.map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={viewer === v.id}
-                  className={`segment${viewer === v.id ? " on" : ""}`}
-                  onClick={() => setViewer(v.id)}
-                >
-                  {v.label}
-                </button>
-              ))}
-            </div>
-            {VIEWERS.find((v) => v.id === viewer)!.sees && <p className="viewer-sees">{VIEWERS.find((v) => v.id === viewer)!.sees}</p>}
-          </section>
+        <div className="ledger-view panel classic-board" role="region" aria-label="The three domains">
 
           <main className="board" style={domainHeight ? ({ "--domain-body-height": `${domainHeight}px` } as React.CSSProperties) : undefined}>
             <Station zone="A" tag={`Private settlement domain A · ${CHAIN_A}`} name="Bank A · € ledger" active={activeZone === "A"} bodyRef={domainBodyA}>
@@ -631,7 +564,8 @@ export default function ClassicView() {
                   ))}
                 </AccountList>
                 <BalanceRow label="Bank A custody" value={balances?.custodyEurA ?? 0n} unit="€" double sealed={!reads("A", null)} />
-                <BalanceRow label="total supply" value={balances?.supplyEurA ?? 0n} unit="€" sealed={!reads("A", null)} />
+                {/* public for every viewer: it equals Domain A's escrow on the public € ledger */}
+                <BalanceRow label="total supply" value={balances?.supplyEurA ?? 0n} unit="€" />
               </LedgerGroup>
               <LedgerGroup name="KYC'd customer" middle="level" right="daily limit">
                 <AccountList>
@@ -679,7 +613,8 @@ export default function ClassicView() {
                     <BalanceRow key={h.address} label={accountLabel(h.address, reads("B", ownerOf(h.address)))} copy={h.address} value={h.balance} unit="$" sealed={!reads("B", ownerOf(h.address))} />
                   ))}
                 </AccountList>
-                <BalanceRow label="total supply" value={balances?.supplyUsdB ?? 0n} unit="$" sealed={!reads("B", null)} />
+                {/* public for every viewer: it equals Domain B's escrow on the public $ ledger */}
+                <BalanceRow label="total supply" value={balances?.supplyUsdB ?? 0n} unit="$" />
               </LedgerGroup>
               <LedgerGroup name="KYC'd customer" middle="level" right="daily limit">
                 <AccountList>
@@ -698,131 +633,86 @@ export default function ClassicView() {
               </LedgerGroup>
             </Station>
           </main>
-          <div className={`current-tx${running ? " running" : ""}`} aria-live="polite">
-            <div className="current-tx-label">Current transaction</div>
-            <div className="current-tx-body">
-              {currentStep ? (
-                <>
-                  {flow && (
-                    <span className="current-tx-count">
-                      ({currentStep.seq + 1}/{STEP_COUNT[flow]})
-                    </span>
-                  )}
-                  <span className={`entry-zone zone-${currentStep.zone}`}>{currentStep.zone === "L1" ? "L1" : `PSD ${currentStep.zone}`}</span>
-                  <span className="current-tx-title" title={asAlder(currentStep.title)}>
-                    {asAlder(currentStep.title)}
-                  </span>
-                  <span className="current-tx-link">
-                    {publicMode ? <TxLink hash={currentStep.publicTxHash} zone="L1" /> : <TxLink hash={currentStep.txHash} zone={currentStep.zone} />}
-                  </span>
-                  <span className="entry-status">{currentStep.status === "done" ? "✓" : <span className="spinner" />}</span>
-                </>
-              ) : (
-                <span className="current-tx-idle">None running</span>
-              )}
+          <section className="viewer" aria-label="Viewing as">
+            <span className="field-label">Viewing as</span>
+            <div className="segmented" role="radiogroup" aria-label="Viewing as">
+              {VIEWERS.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={viewer === v.id}
+                  className={`segment${viewer === v.id ? " on" : ""}`}
+                  onClick={() => setViewer(v.id)}
+                >
+                  {v.label}
+                </button>
+              ))}
             </div>
-          </div>
+            {VIEWERS.find((v) => v.id === viewer)!.sees && <p className="viewer-sees">{VIEWERS.find((v) => v.id === viewer)!.sees}</p>}
+            <p className="viewer-sees">
+              The domains' total supply is shown to every viewer: anyone can infer it from the escrow on the public domain's ledgers (Domain A escrow, Domain B escrow), which
+              backs the wrapped € and $ one to one.
+            </p>
+          </section>
         </div>
 
         {error && <div className="error">{error}</div>}
-
-        <section className="ledger">
-          <div className="ledger-head">
-            <div className="ledger-heading">
-              <h2 className="panel-title">What is happening</h2>
-              <span className="ledger-flow">
-                {flow === null
-                  ? "Nothing running yet - choose an action above, and every step appears here as it happens."
-                  : flow === "onboard"
-                  ? "Onboarding - test funds from the operator's faucet, registry entries at both banks"
-                  : flow === "deposit"
-                    ? `Deposit - €: Monad public network → ${ALDER.name}'s account at Bank A (delivered by the protocol)`
-                    : `Bank payment - ${ALDER.name} pays $${amount} to ${recipient ? (nameOf(recipient) ?? short(recipient)) : "…"} · KYC round trip, ${denyKyc ? "denial, refund" : `liquidity lock on the Monad public network, ${expireLock ? "timeout refund" : "atomic settlement"}`}`}
-              </span>
-            </div>
-            {publicMode && <span className="public-tag">public view</span>}
-            {flow && (
-              <span className="ledger-count">
-                {steps.filter((s) => s.status === "done").length}/{STEP_COUNT[flow]} steps
-              </span>
-            )}
-          </div>
-          {steps.map((s) => (
-            <div key={s.seq} className={`entry${s.atomic ? " atomic" : ""}${publicMode && s.publicView === null ? " dark" : ""} ${s.status}`}>
-              <span className="entry-seq">{String(s.seq + 1).padStart(2, "0")}</span>
-              <span className={`entry-zone zone-${s.zone}`}>{s.zone === "L1" ? "L1" : `PSD ${s.zone}`}</span>
-              <span className="entry-actor">{asAlder(s.actor)}</span>
-              <span className="entry-body">
-                <span className="entry-title">
-                  {asAlder(s.title)}
-                  {s.atomic && <span className="atomic-badge">1 L1 TX</span>}
-                  {publicMode && s.publicLeak && <span className="leak-badge">IN CLEAR</span>}
-                </span>
-                <span className="entry-detail">
-                  {!publicMode || s.publicView === undefined
-                    ? asAlder(s.detail)
-                    : s.publicView === null
-                      ? `Nothing public - this ran inside domain ${s.zone}`
-                      : `Public: ${s.publicView}`}
-                </span>
-              </span>
-              <span className="entry-tx">
-                {publicMode ? <TxLink hash={s.publicTxHash} zone="L1" /> : <TxLink hash={s.txHash} zone={s.zone} />}
-              </span>
-              <span className="entry-status">{s.status === "done" ? "✓" : <span className="spinner" />}</span>
-            </div>
-          ))}
-        </section>
-
-
-        <footer className="colophon">
-          <details>
-            <summary>How it works</summary>
-            <p>
-              {ALDER.name}'s account signs every transaction of its own: deposits on the Monad public network and domain transactions carried to the hub inside a
-              transaction, encrypted to the domain's viewing key. The KYC inquiry and reply are real cross-domain messages routed by the hub;
-              so are Bank A's lock request to the pool on the Monad public network and the pool's quote, on which Bank A pays - no bank key takes part in a payment.
-              The operators' service (open source, <code>npm run operator</code>) finalizes, attests and proves the messages and runs the faucet. Nothing is relayed by this page.
-            </p>
-          </details>
-          <details>
-            <summary>Cast of contracts &amp; accounts</summary>
-            <div className="addr-grid">
-              <span>hub (Monad public network)</span>
-              <code>{deployment.hub}</code>
-              <span>spoke A / B</span>
-              <code>
-                {short(deployment.domains.A.spoke)} · {short(deployment.domains.B.spoke)}
-              </code>
-              <span>Monad public network bridge A / B</span>
-              <code>
-                {short(deployment.domains.A.l1Bridge)} · {short(deployment.domains.B.l1Bridge)}
-              </code>
-              <span>domain bridge A / B</span>
-              <code>
-                {short(deployment.domains.A.domainBridge)} · {short(deployment.domains.B.domainBridge)}
-              </code>
-              <span>€ / $ ledgers (Monad public network)</span>
-              <code>
-                {short(deployment.tokens.eur)} · {short(deployment.tokens.usd)}
-              </code>
-              <span>liquidity pool</span>
-              <code>{deployment.pool}</code>
-              <span>Bank A (domain A) / Bank B (domain B)</span>
-              <code>
-                {short(deployment.domains.A.bank)} · {short(deployment.domains.B.bank)}
-              </code>
-              <span>bank operator / relayer</span>
-              <code>{deployment.bankOperator}</code>
-              <span>{ALDER.name} / {BRIGHTLINE.name}</span>
-              <code>
-                {short(identity.l1.address)} · {short(brightline)}
-              </code>
-            </div>
-          </details>
-
-        </footer>
-      </div>
     </>
+  );
+}
+
+/** How the demo works and the contracts it consists of, at the bottom of the page. */
+export function ClassicFooter() {
+  const identity = useMemo(() => identityFor(ALDER), []);
+  const brightline = useMemo(() => addressOf(BRIGHTLINE), []);
+  return (
+    <footer className="colophon">
+      <details>
+        <summary>How it works</summary>
+        <p>
+          {ALDER.name}'s account signs every transaction of its own: deposits on the Monad public network and domain transactions carried to the hub inside a
+          transaction, encrypted to the domain's viewing key. The KYC inquiry and reply are real cross-domain messages routed by the hub, sealed by Bank A's or Bank B's domain to the other domain's viewing key, so the hub and the public see only ciphertext;
+          so are Bank A's lock request to the pool on the Monad public network and the pool's quote, on which Bank A pays - no bank key takes part in a payment.
+          The operators' service (open source, <code>npm run operator</code>) attests the domains' checkpoints, proves the messages and runs the faucet. Nothing is relayed by this page.
+        </p>
+      </details>
+      <details>
+        <summary>Cast of contracts &amp; accounts</summary>
+        <div className="addr-grid">
+          <span>hub (Monad public network)</span>
+          <code>{deployment.hub}</code>
+          <span>spoke A / B</span>
+          <code>
+            {short(deployment.domains.A.spoke)} · {short(deployment.domains.B.spoke)}
+          </code>
+          <span>Monad public network bridge A / B</span>
+          <code>
+            {short(deployment.domains.A.l1Bridge)} · {short(deployment.domains.B.l1Bridge)}
+          </code>
+          <span>domain bridge A / B</span>
+          <code>
+            {short(deployment.domains.A.domainBridge)} · {short(deployment.domains.B.domainBridge)}
+          </code>
+          <span>€ / $ ledgers (Monad public network)</span>
+          <code>
+            {short(deployment.tokens.eur)} · {short(deployment.tokens.usd)}
+          </code>
+          <span>liquidity pool</span>
+          <code>{deployment.pool}</code>
+          <span>Bank A (domain A) / Bank B (domain B)</span>
+          <code>
+            {short(deployment.domains.A.bank)} · {short(deployment.domains.B.bank)}
+          </code>
+          <span>bank operator / relayer</span>
+          <code>{deployment.bankOperator}</code>
+          <span>{ALDER.name} / {BRIGHTLINE.name}</span>
+          <code>
+            {short(identity.l1.address)} · {short(brightline)}
+          </code>
+        </div>
+      </details>
+
+    </footer>
   );
 }
