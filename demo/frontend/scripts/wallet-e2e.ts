@@ -25,12 +25,12 @@ async function idle(wallet: Locator, timeout: number): Promise<void> {
   while (Date.now() < deadline) {
     const error = await wallet.locator(".error").innerText().catch(() => "");
     if (error) throw new Error(error);
-    // Busy while a spinner runs; the form's selects (or, with the form closed, "Get test funds")
+    // Busy while a spinner runs; the form's selects (or, with the form closed, "Get funds and be KYC'ed")
     // are disabled exactly while the wallet is busy. The Send button is no signal: it also stays
     // disabled when the amount left in the form exceeds the new balance.
     const running = await wallet.locator(".wallet-status .spinner").count();
     const form = wallet.locator(".wallet-send select").first();
-    const control = (await form.count()) ? form : wallet.locator("button:has-text('Get test funds')");
+    const control = (await form.count()) ? form : wallet.locator("button:has-text('Get funds and be KYC')");
     if (!running && !(await control.isDisabled())) return;
     await page.waitForTimeout(1_000);
   }
@@ -47,12 +47,12 @@ async function main() {
   });
   await page.goto(`${URL.replace(/\/$/, "")}/`);
   const [alder, brightline] = [page.locator("section.wallet").nth(0), page.locator("section.wallet").nth(1)];
-  await alder.locator("button:has-text('Get test funds')").waitFor({ state: "visible" });
+  await alder.locator("button:has-text('Get funds and be KYC')").waitFor({ state: "visible" });
   await page.waitForFunction(() => !document.querySelector("section.wallet button")?.hasAttribute("disabled"), undefined, { timeout: 30_000 });
 
   // Both get funds: the recipient must be KYC-registered at the paying bank's peer.
-  await brightline.locator("button:has-text('Get test funds')").click();
-  await alder.locator("button:has-text('Get test funds')").click();
+  await brightline.locator("button:has-text('Get funds and be KYC')").click();
+  await alder.locator("button:has-text('Get funds and be KYC')").click();
   await page.waitForTimeout(1_500);
   await Promise.all([idle(alder, STEP_TIMEOUT), idle(brightline, STEP_TIMEOUT)]);
   console.log(`funded: ${await status(alder)} | ${await status(brightline)}`);

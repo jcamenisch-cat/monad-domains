@@ -131,6 +131,13 @@
   min-width: 0;
 }
 
+.wallet-status-line {
+  display: flex;
+  min-height: 20px;
+  margin-top: 8px;
+  min-width: 0;
+}
+
 .wallet-status {
   display: inline-flex;
   align-items: center;

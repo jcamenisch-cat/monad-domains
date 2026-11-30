@@ -378,7 +378,7 @@ function Wallet({ customer, counterpart }: { customer: Customer; counterpart: Cu
         ) : (
           <>
             <button className={`btn${needsFunds ? " primary" : ""}`} onClick={getFunds} disabled={busy || offline || !b}>
-              Get test funds
+              Get funds and be KYC'ed
             </button>
             <button
               className={`btn${needsFunds ? "" : " primary"}`}
@@ -390,6 +390,9 @@ function Wallet({ customer, counterpart }: { customer: Customer; counterpart: Cu
             </button>
           </>
         )}
+      </div>
+      {/* below the buttons, with its line always reserved, so the buttons never move */}
+      <div className="wallet-status-line">
         {offline && <span className="wallet-status error-text">node unreachable</span>}
         {!offline && status && (
           <span className="wallet-status" title={status.title ?? status.text}>
