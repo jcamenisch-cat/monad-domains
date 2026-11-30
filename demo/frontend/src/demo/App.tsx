@@ -466,7 +466,7 @@ export default function App() {
           ))}
         </main>
         <div id="explorer" className="section-anchor">
-          <h2 className="section-heading">Live Transactions - Private Settlement Domain Traffic is Encrypted</h2>
+          <h2 className="section-heading">Live Transactions - All Private Settlement Domain Traffic is Encrypted</h2>
           <ChainFeed />
           <HubFeed />
           <div className="domain-feeds">

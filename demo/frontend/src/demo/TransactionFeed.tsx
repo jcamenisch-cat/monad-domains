@@ -99,7 +99,7 @@ export default function ChainFeed() {
         <div className="domain-feed-toggles">
           <label className="domain-feed-toggle">
             <input type="checkbox" checked={showSettlement} onChange={(e) => setShowSettlement(e.target.checked)} />
-            Include state settlement messages
+            Include MPS state settlement TXs
           </label>
         </div>
       </div>

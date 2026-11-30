@@ -75,7 +75,7 @@ export default function DomainFeed({ zone }: { zone: Zone }) {
           <h2 className="panel-title" id={`domain-feed-${zone}`}>
             Transactions on Domain {zone}
           </h2>
-          <p className="chain-feed-sub">Only visible inside a domain operators' TEE. Not visible outside.</p>
+          <p className="chain-feed-sub">A peek inside a domain operators' TEE - demo purpose only.</p>
         </div>
         <div className="domain-feed-toggles">
           <label className="domain-feed-toggle">

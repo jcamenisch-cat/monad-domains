@@ -92,13 +92,13 @@ export default function HubFeed() {
             What the Hub contract sees (cross-domain routing)
           </h2>
           <p className="chain-feed-sub">
-            The Hub on the Monad public network: the encrypted transactions it sequences into the domains, and the MPS protocol messages it routes.
+            The encrypted transactions the hub sequences into the domains, and the MPS protocol messages it routes.
           </p>
         </div>
         <div className="domain-feed-toggles">
           <label className="domain-feed-toggle">
             <input type="checkbox" checked={showAttestations} onChange={(e) => setShowAttestations(e.target.checked)} />
-            Include state settlement messages
+            Include MPS state settlement TXs
           </label>
         </div>
       </div>

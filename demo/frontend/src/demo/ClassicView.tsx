@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isAddress, parseEther, zeroAddress, type Address } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { short, type Identity } from "../lib/account";
@@ -28,13 +28,13 @@ type Viewer = "alder" | "brightline" | "bankA" | "bankB" | "auditor" | "public";
 /** Whose account a row is: a company's (readable by that company) or someone else's. */
 type Owner = "alder" | "brightline" | null;
 
-const VIEWERS: { id: Viewer; label: string; sees: string }[] = [
-  { id: "alder", label: ALDER.name, sees: `${ALDER.name} sees its own accounts at Bank A and Bank B.` },
-  { id: "brightline", label: BRIGHTLINE.name, sees: `${BRIGHTLINE.name} sees its own accounts at Bank A and Bank B.` },
-  { id: "bankA", label: "Bank A", sees: "All of domain A - Bank A runs it. Domain B stays dark to Bank A." },
-  { id: "bankB", label: "Bank B", sees: "All of domain B - Bank B runs it. Domain A stays dark to Bank B." },
-  { id: "auditor", label: "Auditor", sees: "All of both domains, read-only - both banks let their auditor read their ledgers." },
-  { id: "public", label: "Public", sees: "" },
+const VIEWERS: { id: Viewer; label: string }[] = [
+  { id: "alder", label: ALDER.name },
+  { id: "brightline", label: BRIGHTLINE.name },
+  { id: "bankA", label: "Bank A" },
+  { id: "bankB", label: "Bank B" },
+  { id: "auditor", label: "Auditor" },
+  { id: "public", label: "Public" },
 ];
 
 
@@ -254,11 +254,60 @@ function AccountList({ doubleAfter, children }: { doubleAfter?: boolean; childre
   );
 }
 
+/** The three domains of the small map, left to right as on the board. */
+const MAP: { zone: "A" | "L1" | "B"; tag: string; name: string; ledgers: [string, number][] }[] = [
+  { zone: "A", tag: "Domain A", name: "Bank A · €", ledgers: [["€ ledger", 4], ["KYC", 3]] },
+  { zone: "L1", tag: "Public", name: "Monad", ledgers: [["€ ledger", 3], ["$ ledger", 3], ["Liquidity pool", 2]] },
+  { zone: "B", tag: "Domain B", name: "Bank B · $", ledgers: [["$ ledger", 4], ["KYC", 3]] },
+];
+
+/**
+ * On screens too narrow for the three domains side by side: a small picture of all three,
+ * each a button that shows that domain in full below it (and hides it again).
+ */
+function DomainMap({ focus, onFocus, activeZone }: { focus: "A" | "L1" | "B" | null; onFocus: (zone: "A" | "L1" | "B" | null) => void; activeZone: string | undefined }) {
+  return (
+    <div className="domain-map" role="tablist" aria-label="Pick a domain to see">
+      {MAP.map((d, i) => (
+        <Fragment key={d.zone}>
+          {i > 0 && <span className="domain-map-link" aria-hidden />}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={focus === d.zone}
+            className={`domain-map-box map-${d.zone}${focus === d.zone ? " on" : ""}${activeZone === d.zone ? " active" : ""}`}
+            onClick={() => onFocus(focus === d.zone ? null : d.zone)}
+          >
+            <span className="domain-map-tag">
+              {d.tag}
+              {d.zone !== "L1" && <LockGlyph />}
+            </span>
+            <span className="domain-map-name">{d.name}</span>
+            {/* a miniature of the domain's ledgers: each group as a small card of rows */}
+            <span className="domain-map-ledgers" aria-hidden>
+              {d.ledgers.map(([name, rows]) => (
+                <span key={name} className="mini-ledger">
+                  <span className="mini-ledger-name">{name}</span>
+                  {Array.from({ length: rows }, (_, i) => (
+                    <span key={i} className="mini-row" />
+                  ))}
+                </span>
+              ))}
+            </span>
+            <span className="domain-map-hint">{focus === d.zone ? "Click to hide" : "Click to see"}</span>
+          </button>
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
 function Station({
   zone,
   tag,
   name,
   active,
+  focused,
   bodyRef,
   children,
 }: {
@@ -266,12 +315,14 @@ function Station({
   tag: string;
   name: string;
   active: boolean;
+  /** The domain picked in the small map; on narrow screens only it is drawn in full. */
+  focused: boolean;
   /** The content wrapper, measured to give both private domains the same height. */
   bodyRef?: React.Ref<HTMLDivElement>;
   children: React.ReactNode;
 }) {
   return (
-    <section className={`station station-${zone}${active ? " active" : ""}`}>
+    <section className={`station station-${zone}${active ? " active" : ""}${focused ? " focused" : ""}`}>
       <div className="station-body" ref={bodyRef}>
         <div className="station-tag">
           <span>{tag}</span>
@@ -352,6 +403,8 @@ export default function ClassicView() {
   };
   // Every visit starts with the public view: what anyone sees of the three domains.
   const [viewer, setViewer] = useState<Viewer>("public");
+  // Narrow screens show only the small map; a domain is drawn in full once picked there.
+  const [focus, setFocus] = useState<"A" | "L1" | "B" | null>(null);
   const [domainBodyA, domainBodyB, domainHeight] = useEqualHeight();
   const [steps, setSteps] = useState<Step[]>([]);
   const [flow, setFlow] = useState<FlowKind | null>(null);
@@ -554,8 +607,9 @@ export default function ClassicView() {
     <>
         <div className="ledger-view panel classic-board" role="region" aria-label="The three domains">
 
+          <DomainMap focus={focus} onFocus={setFocus} activeZone={activeZone} />
           <main className="board" style={domainHeight ? ({ "--domain-body-height": `${domainHeight}px` } as React.CSSProperties) : undefined}>
-            <Station zone="A" tag={`Private settlement domain A · ${CHAIN_A}`} name="Bank A · € ledger" active={activeZone === "A"} bodyRef={domainBodyA}>
+            <Station zone="A" tag={`Private settlement domain A · ${CHAIN_A}`} name="Bank A · € ledger" active={activeZone === "A"} focused={focus === "A"} bodyRef={domainBodyA}>
               <LedgerGroup name="€ Ledger (wrapped)">
                 <AccountList>
                   <BalanceRow label={youLabel("A")} value={balances?.userEurOnA ?? 0n} unit="€" strong sealed={!reads("A", "alder")} />
@@ -577,7 +631,7 @@ export default function ClassicView() {
               </LedgerGroup>
             </Station>
             <Rail edge={edge === "L1B" || edge === "BL1" ? null : edge} atomic={atomicLive} />
-            <Station zone="L1" tag={`Public domain · ${NETWORK_NAME}`} name="Ledgers + liquidity pool" active={activeZone === "L1"}>
+            <Station zone="L1" tag={`Public domain · ${NETWORK_NAME}`} name="Ledgers + liquidity pool" active={activeZone === "L1"} focused={focus === "L1"}>
               <LedgerGroup name="€ Ledger">
                 <BalanceRow label={ALDER.name} value={balances?.eurL1 ?? 0n} unit="€" />
                 <BalanceRow label="Liquidity pool" value={balances?.poolEur ?? 0n} unit="€" />
@@ -590,7 +644,7 @@ export default function ClassicView() {
                 <BalanceRow label="Domain B escrow" value={balances?.lockedUsdB ?? 0n} unit="$" double />
                 <BalanceRow label="total" value={totalUsdL1} unit="$" />
               </LedgerGroup>
-              <LedgerGroup name="Pool">
+              <LedgerGroup name="Liquidity pool">
                 <InfoRow label="rate">{rateLabel}</InfoRow>
                 <InfoRow label="hub">
                   <code title={deployment.hub}>{short(deployment.hub)}</code>
@@ -598,7 +652,7 @@ export default function ClassicView() {
               </LedgerGroup>
             </Station>
             <Rail edge={edge === "L1B" || edge === "BL1" ? edge : null} atomic={atomicLive} />
-            <Station zone="B" tag={`Private settlement domain B · ${CHAIN_B}`} name="Bank B · $ ledger" active={activeZone === "B"} bodyRef={domainBodyB}>
+            <Station zone="B" tag={`Private settlement domain B · ${CHAIN_B}`} name="Bank B · $ ledger" active={activeZone === "B"} focused={focus === "B"} bodyRef={domainBodyB}>
               <LedgerGroup name="$ Ledger (wrapped)">
                 <AccountList doubleAfter>
                   {recipientIsYou ? (
@@ -649,7 +703,6 @@ export default function ClassicView() {
                 </button>
               ))}
             </div>
-            {VIEWERS.find((v) => v.id === viewer)!.sees && <p className="viewer-sees">{VIEWERS.find((v) => v.id === viewer)!.sees}</p>}
           </section>
         </div>
 

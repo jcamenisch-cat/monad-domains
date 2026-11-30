@@ -187,6 +187,166 @@
   }
 }
 
+/* Too narrow for the three domains side by side: a small map of all three, and only the
+   domain picked in it drawn in full. */
+.classic-board .domain-map {
+  display: none;
+}
+
+@media (max-width: 1100px) {
+  .classic-board .domain-map {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr) 14px minmax(0, 1fr);
+    align-items: stretch;
+    margin-bottom: 14px;
+  }
+  .classic-board .board > .rail,
+  .classic-board .board > .station:not(.focused) {
+    display: none;
+  }
+}
+
+.domain-map-link {
+  align-self: center;
+  height: 1px;
+  background: var(--border);
+}
+
+.domain-map-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface-2);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.domain-map-box.map-A,
+.domain-map-box.map-B {
+  background: var(--private);
+  border-color: var(--private);
+  color: var(--on-private);
+}
+
+.domain-map-box:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+/* the domain shown below */
+.domain-map-box.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* where a running payment is right now */
+.domain-map-box.active:not(.on) {
+  border-style: dashed;
+  border-color: var(--accent);
+}
+
+.domain-map-tag {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.domain-map-box.map-A .domain-map-tag,
+.domain-map-box.map-B .domain-map-tag {
+  color: var(--on-private-muted);
+}
+
+.domain-map-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* the miniature ledgers inside a map box */
+.domain-map-ledgers {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.mini-ledger {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 5px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.mini-ledger-name {
+  font-family: var(--mono);
+  font-size: 7px;
+  line-height: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.mini-row {
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--muted) 30%, transparent);
+}
+
+.mini-row:nth-child(odd) {
+  width: 78%;
+}
+
+.domain-map-box.map-A .mini-ledger,
+.domain-map-box.map-B .mini-ledger {
+  border-color: color-mix(in srgb, var(--on-private) 14%, transparent);
+  background: color-mix(in srgb, var(--on-private) 6%, transparent);
+}
+
+.domain-map-box.map-A .mini-ledger-name,
+.domain-map-box.map-B .mini-ledger-name {
+  color: var(--on-private-muted);
+}
+
+.domain-map-box.map-A .mini-row,
+.domain-map-box.map-B .mini-row {
+  background: color-mix(in srgb, var(--on-private) 22%, transparent);
+}
+
+/* at the bottom of each map box, whatever its ledgers' height */
+.domain-map-hint {
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent-strong);
+}
+
+.domain-map-box.map-A .domain-map-hint,
+.domain-map-box.map-B .domain-map-hint {
+  color: color-mix(in srgb, var(--accent) 55%, var(--on-private));
+}
+
 /* no dotted line between the domains while nothing travels on it */
 .classic-board .rail-seg:not(.live) {
   border-top-color: transparent;
@@ -1104,8 +1264,9 @@
 
 /* a link lands a little above its part, not flush with the window's top */
 #transact,
+/* the menu's jumps land below the sticky header */
 .section-anchor {
-  scroll-margin-top: 16px;
+  scroll-margin-top: 80px;
 }
 
 /* the Explorer part: its heading below the wallets, the Monad table right under it */
@@ -1145,5 +1306,22 @@ html {
     order: 3;
     width: 100%;
     justify-content: center;
+  }
+  /* the wrapped sticky header is taller: the jumps land below it */
+  #transact,
+  .section-anchor {
+    scroll-margin-top: 140px;
+  }
+}
+
+/* phones: the menu fits the width (and may wrap) */
+@media (max-width: 480px) {
+  .topnav {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .topnav a {
+    padding: 6px 6px;
+    letter-spacing: 0.06em;
   }
 }
