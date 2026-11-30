@@ -61,6 +61,12 @@ export interface OperatorConfig {
   domainRpcUrls?: { A?: string; B?: string };
   /** Gas bought for the delivery of each message the relayer forwards to another domain. */
   deliveryGas?: bigint;
+  /**
+   * Attest only the checkpoints that cover a new input (default), or every scheduled one.
+   * Attesting every one keeps the last checkpoint recent, so the relayer never needs state
+   * older than a few blocks - what a chain that keeps little history (anvil) requires.
+   */
+  skipIdleCheckpoints?: boolean;
   faucet?: Partial<FaucetConfig>;
   /** HTTP port. Default 8787. */
   port?: number;
@@ -167,7 +173,7 @@ export class OperatorService {
         this.relayerDomain(d.domains.B, this.rpcB, config.operatorKey, validatorKeys),
       ],
       deliveryGas: config.deliveryGas,
-      skipIdleCheckpoints: true,
+      skipIdleCheckpoints: config.skipIdleCheckpoints ?? true,
       log: this.log,
     });
   }

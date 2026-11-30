@@ -76,8 +76,10 @@ test("the Hub sees a forwarded message only as ciphertext between two domains", 
   assert.ok(row);
   assert.equal(row.type, "Protocol");
   assert.equal(row.encrypted, true);
-  assert.equal(row.sender, "Spoke A");
-  assert.equal(row.recipient, "Domain B");
+  assert.equal(row.sender, "Encrypted");
+  assert.equal(row.origin, "Domain A");
+  assert.equal(row.recipient, "Encrypted");
+  assert.equal(row.destination, "Domain B");
   assert.equal(row.action, "Encrypted message from Domain A for Domain B");
   assert.equal(row.purpose, "KYC inquiry");
   assert.equal(row.senderAddress, undefined, "the Hub does not learn who sent it");
@@ -112,4 +114,31 @@ test("a sequenced transaction is an encrypted TX row for its domain", () => {
   assert.equal(row.recipient, "Domain A");
   assert.equal(row.sender, "KYC authority");
   assert.equal(row.purpose, "KYC registration");
+});
+
+// ---------------------------------------------------------------------------
+// The local backend's keep-alive: state settlement, hidden with it
+// ---------------------------------------------------------------------------
+
+import { KEEP_ALIVE_DATA, KEEP_ALIVE_TO } from "../src/lib/keepalive";
+
+test("a keep-alive into an idle domain is filed under state settlement on Monad", () => {
+  const input = encodeFunctionData({
+    abi: parseAbi(["function sendL1Message(uint64 domainChainId, address to, bytes data) payable"]),
+    functionName: "sendL1Message",
+    args: [CHAIN_B, KEEP_ALIVE_TO, KEEP_ALIVE_DATA],
+  });
+  const keeper = "0x1111111111111111111111111111111111111111" as Address;
+  assert.equal(describe({ to: d.hub, input, value: 1n }, name).action, "Keep-alive for Domain B");
+  assert.equal(purposeOf({ hash: HASH, from: keeper, to: d.hub, input, value: 1n }).purpose, "State settlement");
+  assert.equal(senderName({ from: keeper, input }), "Operators");
+});
+
+test("the Hub shows a keep-alive as a routine message, hidden with the state settlement", () => {
+  const keeper = "0x1111111111111111111111111111111111111111" as Address;
+  const log = hubLog("L1MessageRecorded", { domainChainId: CHAIN_A, sourceChainId: BigInt(d.l1ChainId), from: keeper, to: KEEP_ALIVE_TO, data: KEEP_ALIVE_DATA, nonce: 5n, fee: 1n, messageHash: ZERO32 }, 0);
+  const [row] = rows([log], { from: keeper, to: d.hub, input: "0x", value: 1n });
+  assert.ok(row);
+  assert.equal(row.action, "Keep-alive for Domain A");
+  assert.equal(row.routine, true);
 });

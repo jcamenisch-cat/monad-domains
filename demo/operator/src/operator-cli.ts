@@ -75,6 +75,7 @@ async function main() {
   if (process.env.SUBMITTER_KEY) config.submitterKey = process.env.SUBMITTER_KEY as Hex;
   if (process.env.RELAYER_KEY) config.relayerKey = process.env.RELAYER_KEY as Hex;
   if (process.env.DELIVERY_GAS) config.deliveryGas = BigInt(process.env.DELIVERY_GAS);
+  if (process.env.SKIP_IDLE_CHECKPOINTS) config.skipIdleCheckpoints = process.env.SKIP_IDLE_CHECKPOINTS !== "0";
   if (process.env.BANK_KEY) config.bankKey = process.env.BANK_KEY as Hex;
   if (process.env.FAUCET_KEY) config.faucetKey = process.env.FAUCET_KEY as Hex;
   if (process.env.DOMAIN_A_RPC_URL || process.env.DOMAIN_B_RPC_URL) {

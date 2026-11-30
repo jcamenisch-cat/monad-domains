@@ -1046,7 +1046,7 @@ export default function App() {
               <code>
                 {short(deployment.domains.A.l1Bridge)} · {short(deployment.domains.B.l1Bridge)}
               </code>
-              <span>domain bridge A / B</span>
+              <span>Minter A / B (domain bridges)</span>
               <code>
                 {short(deployment.domains.A.domainBridge)} · {short(deployment.domains.B.domainBridge)}
               </code>

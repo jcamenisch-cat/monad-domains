@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex } from "viem";
 import { l1 } from "../lib/chain";
 import { EXPLORER } from "../lib/deployment";
-import { contractName } from "./chainTxs";
+import { contractName, partyName, plainPool } from "./chainTxs";
 import { CUSTOMERS, addressOf } from "./customers";
 import { type HubRow, loadHubRows } from "./hubTxs";
 
@@ -127,29 +127,21 @@ export default function HubFeed() {
                 {row.time ? new Date(row.time * 1000).toLocaleTimeString() : `#${row.block}`}
               </span>
               <span className={`tx-type${row.type === "Protocol" ? " protocol" : ""}`} role="cell">
-                {row.type === "Protocol" ? (
-                  <>
-                    MPS
-                    <br />
-                    Message
-                  </>
-                ) : (
-                  "TX"
-                )}
+                {row.type === "Protocol" ? "MPS" : "TX"}
               </span>
               <span className="chain-from" role="cell" title={row.senderAddress}>
-                {row.sender}
-                {row.origin && <span className="tx-origin">({row.origin})</span>}
+                {partyName(row.sender)}
+                {row.origin && " "}{row.origin && <span className="tx-origin">({row.origin})</span>}
               </span>
               <span className="chain-to" role="cell" title={row.recipientAddress}>
-                {row.recipient}
-                {row.destination && <span className="tx-origin">({row.destination})</span>}
+                {partyName(row.recipient)}
+                {row.destination && " "}{row.destination && <span className="tx-origin">({row.destination})</span>}
               </span>
               <span className="chain-action" role="cell">
                 <span className="chain-action-main">
-                  {row.encrypted && <LockGlyph />} {row.action}
+                  {row.encrypted && <LockGlyph />} {plainPool(row.action)}
                 </span>
-                {row.detail && <span className="chain-action-detail">{row.detail}</span>}
+                {row.detail && <span className="chain-action-detail">{plainPool(row.detail)}</span>}
               </span>
               <span className="chain-hash" role="cell">
                 <TxHash hash={row.hash} />

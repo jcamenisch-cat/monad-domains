@@ -458,9 +458,25 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  flex-wrap: wrap;
   gap: 16px;
   margin-bottom: 16px;
+}
+
+/* the title and its note take what the filters leave; the filters never move under them */
+.chain-feed-head > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.chain-feed-head > .domain-feed-toggles {
+  flex: none;
+}
+
+/* too narrow for a filter beside the title: no filter (its default applies) */
+@container feed (max-width: 760px) {
+  .chain-feed-head > .domain-feed-toggles {
+    display: none;
+  }
 }
 
 
@@ -513,7 +529,7 @@
 
 .chain-row {
   display: grid;
-  grid-template-columns: 80px 84px 76px minmax(0, 1fr) 100px 190px;
+  grid-template-columns: 86px 84px 76px minmax(0, 1fr) 100px 190px;
   gap: 12px;
   align-items: baseline;
   padding: 10px 14px;
@@ -534,6 +550,11 @@
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--muted);
+}
+
+/* the time never wraps: its column fits "10:31:54 AM" */
+.chain-time {
+  white-space: nowrap;
 }
 
 .chain-time,
@@ -613,34 +634,6 @@
   color: var(--accent-strong);
 }
 
-@media (max-width: 720px) {
-  .chain-row {
-    grid-template-columns: 70px minmax(0, 1fr);
-  }
-  .chain-to {
-    grid-column: 2;
-    margin-top: -8px;
-  }
-  .chain-to::before {
-    content: "→ ";
-    color: var(--muted);
-  }
-  .chain-purpose {
-    grid-column: 1 / -1;
-    margin-block: 0;
-    padding-block: 0;
-    padding-left: 10px;
-  }
-  .chain-row-head {
-    display: none;
-  }
-  .chain-action {
-    grid-column: 1 / -1;
-  }
-  .chain-hash {
-    grid-column: 1 / -1;
-  }
-}
 
 
 .wallet-field > .field-label {
@@ -780,7 +773,7 @@
 
 /* the domain tables have a Type column after the time */
 .typed-row {
-  grid-template-columns: 80px 64px 96px 96px minmax(0, 1fr) 100px 190px;
+  grid-template-columns: 86px 64px 96px 96px minmax(0, 1fr) 100px 190px;
 }
 
 .tx-type {
@@ -799,12 +792,14 @@
   line-clamp: none;
 }
 
-/* where a delivered message comes from, under its sender */
+/* where a sender or recipient is, under its name (in the narrow columns of the wide table);
+   never broken inside: "(Domain A)" wraps as a whole */
 .tx-origin {
   display: block;
   font-weight: 400;
   font-size: 12px;
   color: var(--muted);
+  white-space: nowrap;
 }
 
 /* delivered by the protocol: a message from Monad or the other domain */
@@ -812,18 +807,81 @@
   color: var(--accent-strong);
 }
 
-@media (max-width: 720px) {
-  .typed-row {
-    grid-template-columns: 70px minmax(0, 1fr);
-    grid-auto-flow: row dense;
-  }
-  .tx-type {
-    grid-column: 1;
-  }
-}
 
 .typed-row.routine .chain-action-main {
   color: var(--text-2);
+}
+
+/* ———————— Narrow transaction tables: two rows per transaction ————————
+   Driven by the table's own width (its box), not the window's. Row 1: time (and type), from
+   and to; row 2: the payload. The explanation keeps a column of its own over both rows, and is
+   dropped when even that is too tight. The Transaction column is dropped. In every row (and the header) the last three cells
+   are payload, hash and explanation, in that order. */
+.chain-feed {
+  container: feed / inline-size;
+}
+
+@container feed (max-width: 880px) {
+  /* the explanation keeps the wide table's 190px until the phone layout */
+  .chain-row {
+    grid-template-columns: 86px minmax(0, 1fr) minmax(0, 1fr) 190px;
+    row-gap: 8px;
+  }
+  .typed-row {
+    grid-template-columns: 86px 60px minmax(0, 1fr) minmax(0, 1fr) 190px;
+  }
+  /* the chain right after the name, "Bridge B (Monad)" (a space in the markup separates them) */
+  .tx-origin {
+    display: inline;
+  }
+  /* the payload's second line (sizes, ciphertext, details) is dropped (a wider window shows it) */
+  .chain-action-detail {
+    display: none;
+  }
+  /* no Transaction column: the hash is dropped (a wider window shows it) */
+  .chain-row > :nth-last-child(2) {
+    display: none;
+  }
+  /* the payload: the whole second row, up to the explanation */
+  .chain-row > :nth-last-child(3) {
+    grid-row: 2;
+    grid-column: 1 / -2;
+  }
+  /* the explanation: its own column, over both rows (its rule joins the next row's) */
+  .chain-row > :last-child {
+    grid-row: 1 / span 2;
+    grid-column: -2;
+  }
+}
+
+@container feed (max-width: 600px) {
+  /* Phones: time, from and to stay on one line; the type goes under the time and the payload
+     takes the rest of that second line. The explanation and the hash are dropped. A name's
+     chain follows it and, when it does not fit, wraps as a whole under it. */
+  .chain-row,
+  .typed-row {
+    grid-template-columns: 76px minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 10px;
+    padding-inline: 10px;
+  }
+  .typed-row > :nth-child(2) {
+    grid-row: 2;
+    grid-column: 1;
+  }
+  .chain-row > :nth-last-child(3) {
+    grid-column: 1 / -1;
+  }
+  .typed-row > :nth-last-child(3) {
+    grid-column: 2 / -1;
+  }
+  .chain-time {
+    font-size: 11px;
+  }
+  /* no room for its column: the explanation is dropped (a wider window shows it) */
+  .chain-row > :last-child,
+  .typed-row > :last-child {
+    display: none;
+  }
 }
 
 /* ———————— How the messages flow (the diagram at the bottom) ———————— */

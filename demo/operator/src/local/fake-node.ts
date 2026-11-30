@@ -116,8 +116,9 @@ interface Followed {
 }
 
 /** Starts the L1 anvil (interval mining, like a real chain) on `port + 1`. */
-export function startL1(l1ChainId: number, port = 8545, blockTime = 1): Promise<Chain> {
-  return startAnvil(l1ChainId, port + 1, ["--block-time", String(blockTime)]);
+export function startL1(l1ChainId: number, port = 8545, blockTime = 1, pruneHistory?: number): Promise<Chain> {
+  // pruneHistory: keep only that many historical states (for testing the keep-alive quickly)
+  return startAnvil(l1ChainId, port + 1, ["--block-time", String(blockTime), ...(pruneHistory ? ["--prune-history", String(pruneHistory)] : [])]);
 }
 
 export class FakeNode {

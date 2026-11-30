@@ -2,6 +2,7 @@ import { decodeAbiParameters, decodeFunctionData, formatEther, parseAbi, parseEv
 import { l1 } from "../lib/chain";
 import { HUB_ABI } from "../lib/demo-abi";
 import { CHAIN_A, CHAIN_B, deployment, isPool } from "../lib/deployment";
+import { isKeepAlive } from "../lib/keepalive";
 import { purposeOf, senderName } from "./chainTxs";
 
 /**
@@ -51,7 +52,7 @@ const chainLabel = (chainId: bigint) => (domainOf(chainId) ? `Domain ${domainOf(
 /** A contract inside a domain, by name: both banks have the same address on their domains. */
 function domainContract(zone: "A" | "B", address: Address): string | undefined {
   if (same(address, d.domains[zone].bank)) return `Bank ${zone}`;
-  if (same(address, d.domains[zone].domainBridge)) return `Domain ${zone} bridge`;
+  if (same(address, d.domains[zone].domainBridge)) return `Minter ${zone}`;
   if (same(address, d.domains[zone].spoke)) return "Spoke";
   return undefined;
 }
@@ -253,6 +254,19 @@ export function hubRows(found: [Hex, Log[]][], txs: HubTx[], timeOf: Map<bigint,
         case "L1MessageRecorded": {
           const dest = domainOf(ev.args.domainChainId);
           if (!dest) break;
+          if (isKeepAlive(ev.args.data)) {
+            caused.push({
+              ...base, id, type: "Protocol",
+              sender: "Operators", senderAddress: ev.args.from, origin: "Monad",
+              recipient: `Domain ${dest}`, destination: `Domain ${dest}`,
+              action: `Keep-alive for Domain ${dest}`,
+              detail: "An idle domain gets one now and then, so its checkpoints stay recent",
+              encrypted: false,
+              purpose: "State settlement",
+              routine: true,
+            });
+            break;
+          }
           const what = describeIntoDomain(ev.args.from, ev.args.data, dest, poolEvents, name);
           caused.push({
             ...base, id, type: "Protocol",
@@ -271,8 +285,9 @@ export function hubRows(found: [Hex, Log[]][], txs: HubTx[], timeOf: Map<bigint,
           const dest = domainOf(ev.args.domainChainId);
           rows.push({
             ...base, id, type: "Protocol",
-            sender: `Spoke ${source ?? ""}`.trim(), origin: chainLabel(ev.args.sourceChainId),
-            recipient: `Domain ${dest ?? ev.args.domainChainId}`, destination: chainLabel(ev.args.domainChainId),
+            // sealed: the Hub knows only the two domains, not who sent it to whom
+            sender: "Encrypted", origin: chainLabel(ev.args.sourceChainId),
+            recipient: "Encrypted", destination: chainLabel(ev.args.domainChainId),
             action: `Encrypted message from ${chainLabel(ev.args.sourceChainId)} for ${chainLabel(ev.args.domainChainId)}`,
             detail: `${bytes(ev.args.ciphertext)} bytes of ciphertext, sealed to ${chainLabel(ev.args.domainChainId)}'s viewing key · ${ev.args.ciphertext.slice(0, 18)}…`,
             encrypted: true,

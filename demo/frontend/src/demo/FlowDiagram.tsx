@@ -38,7 +38,7 @@ const NODES: Record<NodeId, { x: number; y: number; label: string; sub?: string;
   // the domains' boxes are narrower, leaving a channel beside them for calls that skip a row
   bankA: { x: 140, y: 160, label: "Bank A", sub: "payment orders, KYC", zone: "A", w: 130 },
   spokeA: { x: 140, y: 285, label: "Spoke A", sub: "MPS messages", zone: "A", w: 130 },
-  bridgeDA: { x: 140, y: 410, label: "Domain A bridge", sub: "mints and burns", zone: "A", w: 130 },
+  bridgeDA: { x: 140, y: 410, label: "Minter A", sub: "mints and burns", zone: "A", w: 130 },
   wledA: { x: 140, y: 530, label: "wrapped € ledger", sub: "private € balances", zone: "A", w: 130 },
   poolEU: { x: 390, y: 160, label: "Pool € → $", sub: "Bank A's", zone: "L1" },
   poolUE: { x: 610, y: 160, label: "Pool $ → €", sub: "Bank B's", zone: "L1" },
@@ -49,7 +49,7 @@ const NODES: Record<NodeId, { x: number; y: number; label: string; sub?: string;
   usdLedger: { x: 610, y: 530, label: "$ token ledger", sub: "public $ balances", zone: "L1" },
   bankB: { x: 860, y: 160, label: "Bank B", sub: "payment orders, KYC", zone: "B", w: 130 },
   spokeB: { x: 860, y: 285, label: "Spoke B", sub: "MPS messages", zone: "B", w: 130 },
-  bridgeDB: { x: 860, y: 410, label: "Domain B bridge", sub: "mints and burns", zone: "B", w: 130 },
+  bridgeDB: { x: 860, y: 410, label: "Minter B", sub: "mints and burns", zone: "B", w: 130 },
   wledB: { x: 860, y: 530, label: "wrapped $ ledger", sub: "private $ balances", zone: "B", w: 130 },
 };
 
@@ -135,13 +135,13 @@ const deposit = (z: Zone, whom: string): Step[] => [
   { title: `Approve Bridge ${z}`, kind: "public", path: ["eoa", Z[z].ledger], text: `${ALDER} allows Bridge ${z} to take the ${Z[z].unit}: an approval on the ${Z[z].unit} token ledger, a public transaction. (Only when the allowance is short.)` },
   { title: `Lock at Bridge ${z}`, kind: "public", path: ["eoa", Z[z].bridge], text: `${ALDER} calls Bridge ${z}'s bridgeToDomain for ${whom}'s account at Bank ${z}: a public transaction - anyone sees who deposited how much for which account.` },
   { title: `${Z[z].unit} withdrawn from Alder`, kind: "call", path: [Z[z].bridge, Z[z].ledger], text: `In the same transaction Bridge ${z} withdraws the ${Z[z].unit} from ${ALDER}'s account on the ${Z[z].unit} token ledger into its own: locked there.` },
-  { title: "Deposit message", kind: "clear", path: [Z[z].bridge, "hub", Z[z].spoke, Z[z].bridgeD, Z[z].wled], text: `Still in that transaction, Bridge ${z} records the deposit on the Hub. Domain ${z} delivers it through its spoke to the Domain ${z} bridge, which mints the wrapped ${Z[z].unit} for ${whom} on the wrapped ledger. In the clear on Monad.` },
+  { title: "Deposit message", kind: "clear", path: [Z[z].bridge, "hub", Z[z].spoke, Z[z].bridgeD, Z[z].wled], text: `Still in that transaction, Bridge ${z} records the deposit on the Hub. Domain ${z} delivers it through its spoke to Minter ${z}, which mints the wrapped ${Z[z].unit} for ${whom} on the wrapped ledger. In the clear on Monad.` },
 ];
 
 /** Bank -> Monad: burn at the domain's bridge, the operators prove the message, the bridge pays out. */
 const withdraw = (z: Zone, whom: string): Step[] => [
-  { title: "Withdrawal order", kind: "tx", path: ["eoa", "hub", Z[z].bridgeD, Z[z].wled], text: `${ALDER} asks the Domain ${z} bridge to send the ${Z[z].unit} to ${whom} on Monad: an encrypted transaction. The bridge burns Alder's wrapped ${Z[z].unit} on the wrapped ledger, then hands the withdrawal message to the spoke.` },
-  { title: "Withdrawal message", kind: "clear", path: [Z[z].bridgeD, Z[z].spoke, "hub", Z[z].bridge, Z[z].ledger], text: `The operators prove the bridge's message on the Hub, and Bridge ${z} pays the ${Z[z].unit} out to ${whom} on the ${Z[z].unit} token ledger. In the clear on Monad.` },
+  { title: "Withdrawal order", kind: "tx", path: ["eoa", "hub", Z[z].bridgeD, Z[z].wled], text: `${ALDER} asks Minter ${z} to send the ${Z[z].unit} to ${whom} on Monad: an encrypted transaction. The minter burns Alder's wrapped ${Z[z].unit} on the wrapped ledger, then hands the withdrawal message to the spoke.` },
+  { title: "Withdrawal message", kind: "clear", path: [Z[z].bridgeD, Z[z].spoke, "hub", Z[z].bridge, Z[z].ledger], text: `The operators prove the minter's message on the Hub, and Bridge ${z} pays the ${Z[z].unit} out to ${whom} on the ${Z[z].unit} token ledger. In the clear on Monad.` },
 ];
 
 /**
@@ -178,12 +178,12 @@ const bankPayment = (z: Zone, whom: string): Step[] => {
     { title: "KYC reply", kind: "encrypted", path: [Z[o].bank, Z[o].spoke, "hub", Z[z].spoke, Z[z].bank], text: `Bank ${o} checks its registry (tier, today's limit) in the delivery transaction and answers, encrypted the same way.` },
     { title: "Lock request", kind: "clear", path: [Z[z].bank, Z[z].spoke, "hub", pool], text: `Approved: Bank ${z} asks the ${z === "A" ? "€ → $" : "$ → €"} pool to lock the ${Z[o].unit}. In the clear - the public pool must read it.` },
     { title: "Quote", kind: "clear", path: [pool, "hub", Z[z].spoke, Z[z].bank], text: `The pool locks the ${Z[o].unit} and answers with its quote and a lock id, delivered into Domain ${z}.` },
-    { title: "Payment", kind: "call", path: [Z[z].bank, Z[z].bridgeD, Z[z].wled], text: `On the quote, Bank ${z} pays the pool: it calls the Domain ${z} bridge to withdraw the ${Z[z].unit} to the pool, with the lock id as memo, and the bridge burns them out of Bank ${z}'s custody on the wrapped ledger.` },
-    { title: "Payment message", kind: "clear", path: [Z[z].bridgeD, Z[z].spoke, "hub", Z[z].bridge], text: `The bridge hands the withdrawal to the spoke; the operators prove it on the Hub, which calls Bridge ${z}.` },
+    { title: "Payment", kind: "call", path: [Z[z].bank, Z[z].bridgeD, Z[z].wled], text: `On the quote, Bank ${z} pays the pool: it calls Minter ${z} to withdraw the ${Z[z].unit} to the pool, with the lock id as memo, and the minter burns them out of Bank ${z}'s custody on the wrapped ledger.` },
+    { title: "Payment message", kind: "clear", path: [Z[z].bridgeD, Z[z].spoke, "hub", Z[z].bridge], text: `The minter hands the withdrawal to the spoke; the operators prove it on the Hub, which calls Bridge ${z}.` },
     { title: `${Z[z].unit} to the pool`, kind: "call", path: [Z[z].bridge, Z[z].ledger], text: `In that relay transaction Bridge ${z} pays the ${Z[z].unit} out of its lock to the pool, on the ${Z[z].unit} token ledger.` },
     { title: "Lock settled", kind: "call", path: [Z[z].bridge, pool], text: `Still in the same transaction, Bridge ${z} tells the pool the payment arrived, with the lock id: the pool settles the lock.` },
     { title: `${Z[o].unit} into Bridge ${o}`, kind: "call", path: [pool, Z[o].bridge, Z[o].ledger], text: `Settling, the pool calls Bridge ${o}'s bridgeToDomain for ${whom}: the bridge pulls the locked ${Z[o].unit} from the pool on the ${Z[o].unit} token ledger. Same transaction - atomic with the payment.` },
-    { title: "Settlement message", kind: "clear", path: [Z[o].bridge, "hub", Z[o].spoke, Z[o].bridgeD, Z[o].wled], text: `Bridge ${o} records the deposit on the Hub; Domain ${o} delivers it to the Domain ${o} bridge, which mints the wrapped ${Z[o].unit} for ${whom} on the wrapped ledger.` },
+    { title: "Settlement message", kind: "clear", path: [Z[o].bridge, "hub", Z[o].spoke, Z[o].bridgeD, Z[o].wled], text: `Bridge ${o} records the deposit on the Hub; Domain ${o} delivers it to Minter ${o}, which mints the wrapped ${Z[o].unit} for ${whom} on the wrapped ledger.` },
   ];
 };
 

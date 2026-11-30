@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address, Hex } from "viem";
 import { l1 } from "../lib/chain";
 import { EXPLORER } from "../lib/deployment";
-import { type ChainTx, contractName, loadChainTxs } from "./chainTxs";
+import { type ChainTx, contractName, loadChainTxs, partyName, plainPool } from "./chainTxs";
 import { CUSTOMERS, addressOf } from "./customers";
 
 /** How far back the feed looks when the page opens (Monad makes a few blocks a second). */
@@ -129,16 +129,16 @@ export default function ChainFeed() {
                 {tx.time ? new Date(tx.time * 1000).toLocaleTimeString() : `#${tx.block}`}
               </span>
               <span className="chain-from" role="cell" title={tx.from}>
-                {tx.sender ?? name(tx.from)}
+                {partyName(tx.sender ?? name(tx.from))}
               </span>
               <span className="chain-to" role="cell" title={tx.to ?? undefined}>
-                {tx.to ? name(tx.to) : "-"}
+                {tx.to ? partyName(name(tx.to)) : "-"}
               </span>
               <span className="chain-action" role="cell">
                 <span className="chain-action-main">
-                  {tx.encrypted && <LockGlyph />} {tx.action}
+                  {tx.encrypted && <LockGlyph />} {plainPool(tx.action)}
                 </span>
-                {tx.detail && <span className="chain-action-detail">{tx.detail}</span>}
+                {tx.detail && <span className="chain-action-detail">{plainPool(tx.detail)}</span>}
               </span>
               <span className="chain-hash" role="cell">
                 <TxHash hash={tx.hash} />

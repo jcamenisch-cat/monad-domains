@@ -2,6 +2,7 @@ import { decodeAbiParameters, decodeFunctionData, formatEther, parseAbi, type Ad
 import { l1 } from "../lib/chain";
 import { DEMO_L1_BRIDGE_ABI, ERC20_ABI, HUB_ABI, POOL_ABI } from "../lib/demo-abi";
 import { CHAIN_A, CHAIN_B, deployment, isPool } from "../lib/deployment";
+import { isKeepAlive } from "../lib/keepalive";
 import { recordedPurpose } from "../lib/purposes";
 
 /** One transaction on the Monad public network, as anyone reading the chain sees it. */
@@ -47,6 +48,8 @@ function categoryOf(tx: { from: Address; input: Hex }): Category {
   switch (call?.functionName) {
     case "submitStateSignature":
       return "attestation";
+    case "sendL1Message":
+      return isKeepAlive((call.args as readonly unknown[])[2] as Hex) ? "attestation" : "messages";
     case "relayDomainMessage":
     case "retryDomainMessage":
       return "messages";
@@ -82,6 +85,7 @@ const CONTRACT_NAMES: Record<string, string> = {
 
 /** The hub calls only a domain's operators make: state attestations and message relays. */
 const OPERATOR_ABI = parseAbi([
+  "function sendL1Message(uint64 domainChainId, address to, bytes data) payable",
   "function submitStateSignature(uint64 domainChainId, uint64 domainBlockNumber, bytes32 newStateRoot, bytes32 domainAnchor, bytes signature)",
   "function relayDomainMessage((uint64 sourceChainId, uint64 destinationChainId, address from, address to, uint256 sourceNonce, bytes32 salt, bytes data) message, bytes32 anchor, bytes32[] proof) returns (bool)",
   "function retryDomainMessage((uint64 sourceChainId, uint64 destinationChainId, address from, address to, uint256 sourceNonce, bytes32 salt, bytes data) message)",
@@ -182,6 +186,11 @@ export function describe(tx: { to: Address | null; input: Hex; value: bigint }, 
         encrypted: false,
       };
     }
+    case "sendL1Message": {
+      const [chainId, , data] = args as [bigint, Address, Hex];
+      if (isKeepAlive(data)) return { action: `Keep-alive for ${domainShort(chainId)}`, detail: "So the idle domain's checkpoints stay recent", encrypted: false };
+      return { action: `Message for ${domainShort(chainId)}`, detail: `${(data.length - 2) / 2} bytes, in the clear`, encrypted: false };
+    }
     case "cancelExpiredLock":
       return { action: `Cancel expired liquidity lock #${args[0] as bigint}`, encrypted: false };
     case undefined:
@@ -223,6 +232,7 @@ export function senderName(tx: { from: Address; input: Hex }): string | undefine
   if (lower(tx.from) === lower(d.bankOperator) && (call == null || call.functionName === "mint")) return "Faucet";
   // The operator's encrypted transactions other than message batches are KYC registrations.
   if (lower(tx.from) === lower(d.bankOperator) && call?.functionName === "sequenceToDomain") return "KYC authority";
+  if (call?.functionName === "sendL1Message" && isKeepAlive((call.args as readonly unknown[])[2] as Hex)) return "Operators";
   const byOperator = lower(tx.from) === lower(d.bankOperator) || (call != null && OPERATOR_ONLY.has(call.functionName));
   return byOperator ? operatorName(operatorDomain(tx.input)) : undefined;
 }
@@ -279,6 +289,8 @@ export function purposeOf(tx: { hash: Hex; from: Address; to: Address | null; in
       }
       return { purpose: `Cross-domain message${retry}` };
     }
+    case "sendL1Message":
+      return { purpose: isKeepAlive(args[2] as Hex) ? "State settlement" : "Message into a domain" };
     case "cancelExpiredLock":
       return { purpose: "Release an expired lock" };
     case undefined:
@@ -288,6 +300,12 @@ export function purposeOf(tx: { hash: Hex; from: Address; to: Address | null; in
       return { purpose: "-" };
   }
 }
+
+/** A party's name in the From and To columns: the pool without its direction. */
+export const partyName = (name: string) => (name.startsWith("Liquidity pool") ? "Liquidity pool" : name);
+
+/** A payload's text in the tables: the pool named without its direction, as in From and To. */
+export const plainPool = (text: string) => text.replace(/Liquidity pool [€$] → [€$]/g, "Liquidity pool");
 
 export function contractName(address: Address): string | null {
   return CONTRACT_NAMES[lower(address)] ?? null;

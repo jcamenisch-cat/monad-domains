@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Address } from "viem";
 import { type DomainTx, type Zone, ZONES, loadDomainTxs } from "./domainTxs";
-import { contractName } from "./chainTxs";
+import { contractName, partyName, plainPool } from "./chainTxs";
 import { CUSTOMERS, addressOf } from "./customers";
 
 /** Domain blocks are numbered like Monad's: the same look-back as the Monad feed. */
@@ -112,27 +112,19 @@ export default function DomainFeed({ zone }: { zone: Zone }) {
                 {tx.time ? new Date(tx.time * 1000).toLocaleTimeString() : `#${tx.block}`}
               </span>
               <span className={`tx-type${tx.type === "Protocol" ? " protocol" : ""}`} role="cell">
-                {tx.type === "Protocol" ? (
-                  <>
-                    MPS
-                    <br />
-                    Message
-                  </>
-                ) : (
-                  "TX"
-                )}
+                {tx.type === "Protocol" ? "MPS" : "TX"}
               </span>
               <span className="chain-from" role="cell" title={tx.from}>
-                {tx.sender}
-                {tx.origin && <span className="tx-origin">({tx.origin})</span>}
+                {partyName(tx.sender)}
+                {tx.origin && " "}{tx.origin && <span className="tx-origin">({tx.origin})</span>}
               </span>
               <span className="chain-to" role="cell" title={tx.toAddress}>
-                {tx.to ?? "-"}
-                {tx.destination && <span className="tx-origin">({tx.destination})</span>}
+                {tx.to ? partyName(tx.to) : "-"}
+                {tx.destination && " "}{tx.destination && <span className="tx-origin">({tx.destination})</span>}
               </span>
               <span className="chain-action" role="cell">
-                <span className="chain-action-main">{tx.action}</span>
-                {tx.detail && <span className="chain-action-detail">{tx.detail}</span>}
+                <span className="chain-action-main">{plainPool(tx.action)}</span>
+                {tx.detail && <span className="chain-action-detail">{plainPool(tx.detail)}</span>}
               </span>
               <span className="chain-hash" role="cell">
                 <span title={tx.hash}>{short(tx.hash)}</span>

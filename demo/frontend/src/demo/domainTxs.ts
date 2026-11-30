@@ -2,6 +2,7 @@ import { decodeAbiParameters, formatEther, parseAbi, parseEventLogs, zeroAddress
 import { domainA, domainB } from "../lib/chain";
 import { DEMO_DOMAIN_BRIDGE_ABI, ERC20_ABI, L2_BANK_ABI, SPOKE_EVENTS_ABI } from "../lib/demo-abi";
 import { CHAIN_A, CHAIN_B, deployment, isPool } from "../lib/deployment";
+import { KEEP_ALIVE_TO } from "../lib/keepalive";
 
 /**
  * Transactions inside one domain, as the bank and the domain's node see them: decrypted and
@@ -81,7 +82,7 @@ export function domainNamer(zone: Zone, name: (a: Address) => string) {
   const z = d.domains[zone];
   return (a: Address): string => {
     if (same(a, z.bank)) return `Bank ${zone}`;
-    if (same(a, z.domainBridge)) return `Domain ${zone} bridge`;
+    if (same(a, z.domainBridge)) return `Minter ${zone}`;
     if (same(a, z.spoke)) return "Spoke";
     if (same(a, ledgers[zone])) return `${ZONES[zone].unit} ledger`;
     if (same(a, SYSTEM_RELAYER)) return "Protocol";
@@ -188,6 +189,9 @@ function describe(zone: Zone, events: Parsed[], name: (a: Address) => string): P
     return { action: `Viewing key of ${of} stored in the spoke`, detail: `The spoke seals messages for ${of} to it`, routine: false };
   }
   const relayed = ev("L1MessageRelayed");
+  if (relayed && same(relayed.args.to, KEEP_ALIVE_TO)) {
+    return { action: "Keep-alive delivered", detail: "So the idle domain's checkpoints stay recent", routine: true };
+  }
   if (relayed) return { action: `Message delivered to ${name(relayed.args.to)}${relayed.args.success ? "" : " - failed"}`, routine: false };
   return { action: "Contract call", routine: false };
 }
@@ -209,6 +213,8 @@ function purposeOf(zone: Zone, events: Parsed[]): string {
   if (has("Transfer")) return "Private payment";
   if (has("DomainMessagesFinalized")) return "Close the message batch";
   if (has("ViewingKeySet")) return "Domain setup";
+  const keepAlive = events.find((e) => e.eventName === "L1MessageRelayed") as Extract<Parsed, { eventName: "L1MessageRelayed" }> | undefined;
+  if (keepAlive && same(keepAlive.args.to, KEEP_ALIVE_TO)) return "State settlement";
   if (has("L1MessageRelayed")) return "Message delivery";
   return "-";
 }
@@ -224,12 +230,13 @@ function senderOf(zone: Zone, from: Address | undefined, events: Parsed[], name:
   if (same(from, SYSTEM_RELAYER)) {
     const relayed = events.find((e) => e.eventName === "L1MessageRelayed") as Extract<Parsed, { eventName: "L1MessageRelayed" }> | undefined;
     if (!relayed) return "Protocol";
+    if (same(relayed.args.to, KEEP_ALIVE_TO)) return "Operators";
     const { sourceChainId, from: origin } = relayed.args;
     for (const other of ["A", "B"] as const) {
       if (sourceChainId !== ZONES[other].chainId) continue;
       // Both banks have the same address on their domains: the source domain names it.
       if (same(origin, d.domains[other].bank)) return `Bank ${other}`;
-      if (same(origin, d.domains[other].domainBridge)) return `Domain ${other} bridge`;
+      if (same(origin, d.domains[other].domainBridge)) return `Minter ${other}`;
       return `${monadName(origin)} on Domain ${other}`;
     }
     return monadName(origin);
