@@ -493,7 +493,7 @@
   color: var(--muted);
 }
 
-/* where the table will be: a dashed box, so it is clear rows appear here */
+/* where the table will be: a box, so it is clear rows appear here */
 .chain-feed-empty {
   flex: 1 1 auto;
   display: flex;
@@ -502,7 +502,7 @@
   min-height: 96px;
   margin: 12px 0 0;
   padding: 20px 24px;
-  border: 1.5px dashed color-mix(in srgb, var(--muted) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--muted) 45%, transparent);
   border-radius: var(--r);
   background: color-mix(in srgb, var(--border) 35%, transparent);
   font-size: 13px;
