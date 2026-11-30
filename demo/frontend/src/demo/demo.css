@@ -181,19 +181,53 @@
   }
 }
 
-@media (max-width: 1100px) {
+/* The top figure keeps the three domains side by side as long as the two wallets below fit
+   next to each other (down to 860px), where the shared board would already stack them: the
+   private domains at the same height again, the rails straight between the boxes. */
+@media (max-width: 1100px) and (min-width: 861px) {
+  /* tight: the private domains (with their three-column KYC tables) get more of the width,
+     the rails less, and the level and amount columns are a little slimmer */
+  .classic-board .board {
+    grid-template-columns: minmax(0, 1.2fr) 16px minmax(0, 0.9fr) 16px minmax(0, 1.2fr);
+  }
+  .classic-board .station {
+    padding-inline: 12px;
+  }
+  .classic-board .ledger-group.has-col .balance-value,
+  .classic-board .ledger-group.has-col .ledger-sub-right {
+    width: 84px;
+  }
+  .classic-board .ledger-col {
+    width: 36px;
+  }
+  .classic-board .ledger-group.has-col .balance-row,
+  .classic-board .ledger-group.has-col .ledger-sub {
+    gap: 6px;
+  }
+  .classic-board .station-A .station-body,
+  .classic-board .station-B .station-body {
+    min-height: var(--domain-body-height, auto);
+  }
+  .classic-board .board > .rail {
+    height: calc(var(--domain-body-height, 0px) + 42px);
+    padding: 0;
+    transform: none;
+  }
+}
+
+@media (max-width: 860px) {
   .classic-board .board {
     grid-template-columns: 1fr;
   }
 }
 
-/* Too narrow for the three domains side by side: a small map of all three, and only the
-   domain picked in it drawn in full. */
+/* Too narrow for the three domains side by side (the wallets stack too): a small map of all
+   three, and only the domain picked in it drawn in full. */
 .classic-board .domain-map {
   display: none;
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 860px) {
   .classic-board .domain-map {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr) 14px minmax(0, 1fr);
@@ -206,10 +240,9 @@
   }
 }
 
+/* the gap between two map boxes: no line, as between the full domains */
 .domain-map-link {
   align-self: center;
-  height: 1px;
-  background: var(--border);
 }
 
 .domain-map-box {

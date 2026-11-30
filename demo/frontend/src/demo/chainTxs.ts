@@ -109,9 +109,9 @@ const amount = (wei: bigint) => {
   return `${Number(whole).toLocaleString("en-US")}${frac ? `.${frac.slice(0, 2).padEnd(2, "0")}` : ".00"}`;
 };
 
-/** The operator of a domain, named after the currency its bank keeps. */
+/** The operator of a domain, named after its domain. */
 const operatorName = (chainId: bigint | undefined) =>
-  chainId === CHAIN_A ? "Domain € operator" : chainId === CHAIN_B ? "Domain $ operator" : "Domain operator";
+  chainId === CHAIN_A ? "Domain A operator" : chainId === CHAIN_B ? "Domain B operator" : "Domain operator";
 
 const isBank = (a: Address) => lower(a) === lower(d.domains.A.bank) || lower(a) === lower(d.domains.B.bank);
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -224,7 +224,7 @@ function operatorDomain(input: Hex): bigint | undefined {
 const OPERATOR_ONLY = new Set(["submitStateSignature", "relayDomainMessage", "retryDomainMessage"]);
 
 /**
- * "Domain € operator" / "Domain $ operator" when an operator sent the transaction, or
+ * "Domain A operator" / "Domain B operator" when an operator sent the transaction, or
  * "Faucet" for the test funds the same account hands out (demo € mints and MON drips).
  */
 export function senderName(tx: { from: Address; input: Hex }): string | undefined {

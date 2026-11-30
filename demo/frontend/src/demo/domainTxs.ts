@@ -241,7 +241,7 @@ function senderOf(zone: Zone, from: Address | undefined, events: Parsed[], name:
     }
     return monadName(origin);
   }
-  if (same(from, d.bankOperator)) return `Domain ${ZONES[zone].unit} operator`;
+  if (same(from, d.bankOperator)) return `Domain ${zone} operator`;
   return name(from);
 }
 
