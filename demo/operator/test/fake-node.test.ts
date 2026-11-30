@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bytesToHex, hexToBytes, stringToHex, type Hex } from "viem";
-import { openSealed } from "../src/local/fake-node.js";
+import { isPrivileged, openSealed } from "../src/local/fake-node.js";
 
 // The vector test/demo/LocalDomainEncryption.t.sol pins: what the local stand-in for the
 // encryption precompile seals for this destination, source domain and nonce.
@@ -32,4 +32,13 @@ test("anything without the version prefix does not open", () => {
   bytes[0] = 0x02;
   assert.equal(openSealed(DESTINATION, SOURCE, NONCE, bytesToHex(bytes)), null);
   assert.equal(openSealed(DESTINATION, SOURCE, NONCE, "0x01"), null);
+});
+
+test("the fake node's routes refuse chain controls and unlocked signing, and pass the rest", () => {
+  for (const method of ["anvil_setBalance", "anvil_setCode", "evm_mine", "evm_revert", "hardhat_reset", "debug_traceTransaction", "eth_sendTransaction", "eth_sign", "personal_sign"]) {
+    assert.ok(isPrivileged(method), method);
+  }
+  for (const method of ["eth_sendRawTransaction", "eth_call", "eth_getLogs", "eth_blockNumber", "eth_chainId", "eth_getBalance", "eth_estimateGas"]) {
+    assert.ok(!isPrivileged(method), method);
+  }
 });

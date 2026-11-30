@@ -162,3 +162,30 @@ Then open the page: **Get test funds**, **Deposit**, **Send $**.
 - **Alternative node access**: the operator can open its own ssh port-forward to the node's
   L1 RPC (`RPC_SSH_*` variables, see `demo/operator/.env.example`), with a key the node
   restricts to that forward. Each domain's RPC is a port of its own and still needs a URL.
+
+## Alternative: the simulated demo (one service, no node)
+
+When the testnet node cannot serve the domains, the whole demo can run on simulated chains
+in one container: `demo/Dockerfile.simulated` builds the contracts and starts
+`demo/start-simulated.sh`, which runs the local backend (`npm run local`: anvil chains for
+Monad and both domains behind the stand-in node, the protocol and the demo contracts
+deployed from scratch, the operator), then builds the page for that deployment and serves it.
+
+| Setting | Value |
+|---|---|
+| Root directory | `/` |
+| Variables | `RAILWAY_DOCKERFILE_PATH=demo/Dockerfile.simulated`, `PORT=8080` |
+| Networking | Generate Domain, port 8080 |
+
+No secrets: every start takes a fresh random admin key. The stand-in node refuses anvil's
+chain controls (`anvil_*`, `evm_*`, ...) and unlocked signing (`eth_sendTransaction`) on its
+public routes. The faucet defaults to 20 onboardings per IP per 10 minutes
+(`FAUCET_PER_IP_LIMIT`, `FAUCET_COOLDOWN_MS`). Every restart begins from empty chains, and
+the page says "Monad (simulated)". Messages between the domains are only masked there
+(`src/demo/LocalDomainEncryption.sol` stands in for the encryption precompile).
+
+From a checkout (the CLI uploads the working tree, minus what `.gitignore` excludes):
+
+```sh
+railway up --service <service> --detach
+```

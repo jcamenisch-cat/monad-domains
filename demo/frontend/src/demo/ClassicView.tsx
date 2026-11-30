@@ -4,7 +4,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { short, type Identity } from "../lib/account";
 import { ALDER, BRIGHTLINE, addressOf, identityFor } from "./customers";
 import { l1 } from "../lib/chain";
-import { CHAIN_A, CHAIN_B, RATE_DEN, RATE_NUM, deployment, quoteEurIn } from "../lib/deployment";
+import { CHAIN_A, CHAIN_B, NETWORK_NAME, RATE_DEN, RATE_NUM, deployment, quoteEurIn } from "../lib/deployment";
 import { depositToA, fetchBalances, filePaymentOrder, fmt, fmtAmount, onboard, type Balances, type Step } from "../lib/flows";
 import { fetchAccounts, fetchBankBook, type BankBook } from "../lib/customers";
 import { trackPayment } from "../lib/watch";
@@ -577,7 +577,7 @@ export default function ClassicView() {
               </LedgerGroup>
             </Station>
             <Rail edge={edge === "L1B" || edge === "BL1" ? null : edge} atomic={atomicLive} />
-            <Station zone="L1" tag="Public domain · Monad testnet" name="Ledgers + liquidity pool" active={activeZone === "L1"}>
+            <Station zone="L1" tag={`Public domain · ${NETWORK_NAME}`} name="Ledgers + liquidity pool" active={activeZone === "L1"}>
               <LedgerGroup name="€ Ledger">
                 <BalanceRow label={ALDER.name} value={balances?.eurL1 ?? 0n} unit="€" />
                 <BalanceRow label="Liquidity pool" value={balances?.poolEur ?? 0n} unit="€" />

@@ -88,6 +88,16 @@ const SPOKE_ABI = parseAbi([
 ]);
 const RICH = numberToHex(10n ** 30n);
 
+/**
+ * What the node's routes refuse: anvil's chain controls and the calls anvil would sign with
+ * its unlocked dev accounts. A real node offers neither, and on a public demo they would let
+ * anyone rewrite the chains. The fake node itself talks to the anvils directly.
+ */
+export function isPrivileged(method: string): boolean {
+  return /^(anvil_|evm_|hardhat_|debug_|personal_|admin_|miner_|txpool_)/.test(method) ||
+    ["eth_sendTransaction", "eth_sign", "eth_signTransaction", "eth_signTypedData", "eth_signTypedData_v4"].includes(method);
+}
+
 interface Rpc {
   jsonrpc: "2.0";
   id: unknown;
@@ -182,7 +192,10 @@ export class FakeNode {
       if (!domain) return error(body, `unknown domain ${match[1]}`);
       target = domain.chain;
     }
-    const one = (rpc: Rpc) => forward(target.url, rpc);
+    const one = (rpc: Rpc) =>
+      rpc && typeof rpc.method === "string" && isPrivileged(rpc.method)
+        ? error(rpc, `method ${rpc.method} is not available`)
+        : forward(target.url, rpc);
     return Array.isArray(body) ? Promise.all(body.map(one)) : one(body);
   }
 

@@ -1,0 +1,46 @@
+# The whole demo in one container, on simulated chains: anvil chains for Monad and both
+# domains behind the stand-in node (demo/operator/src/local), the protocol and the demo
+# contracts deployed from scratch on every start, the operator, and the page. Nothing here
+# talks to Monad testnet. Build context is the repository root.
+FROM node:24-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git bash \
+  && rm -rf /var/lib/apt/lists/*
+
+# Foundry (anvil, forge): Monad's build, as the demo is tested with; stable if that is unavailable.
+ENV PATH="/root/.foundry/bin:${PATH}"
+RUN curl -sSL https://foundry.paradigm.xyz | bash \
+  && (foundryup --network monad || foundryup) \
+  && anvil --version && forge --version
+
+WORKDIR /app
+# The contracts' dependencies, at the commits the repository pins as submodules.
+RUN mkdir lib \
+  && git clone -q https://github.com/foundry-rs/forge-std lib/forge-std \
+  && git -C lib/forge-std checkout -q bf647bd6046f2f7da30d0c2bf435e5c76a780c1b \
+  && git clone -q https://github.com/OpenZeppelin/openzeppelin-contracts lib/openzeppelin-contracts \
+  && git -C lib/openzeppelin-contracts checkout -q cab19933c33c2ad1d4c7a84864a3601dddfd16f3 \
+  && git clone -q https://github.com/OpenZeppelin/openzeppelin-contracts-upgradeable lib/openzeppelin-contracts-upgradeable \
+  && git -C lib/openzeppelin-contracts-upgradeable checkout -q 14f52c54d3a1eefbda3d4071efba24d3c1e07e8a
+
+COPY offchain/package.json offchain/package-lock.json ./offchain/
+RUN cd offchain && npm ci --ignore-scripts
+COPY demo/operator/package.json demo/operator/package-lock.json ./demo/operator/
+RUN cd demo/operator && npm ci --ignore-scripts
+COPY demo/frontend/package.json demo/frontend/package-lock.json ./demo/frontend/
+RUN cd demo/frontend && npm ci --ignore-scripts
+
+COPY foundry.toml remappings.txt ./
+COPY src ./src
+COPY script ./script
+COPY test ./test
+# Everything, as CI builds it: the hub's ERC1967Proxy is compiled only for the scripts and tests.
+RUN forge build
+COPY offchain ./offchain
+COPY demo/operator ./demo/operator
+COPY demo/frontend ./demo/frontend
+COPY demo/start-simulated.sh ./demo/
+# The page imports the testnet deployment as its default; the simulated one is written at start.
+COPY deployments/testnet.json ./deployments/
+
+ENV NODE_ENV=production
+CMD ["bash", "/app/demo/start-simulated.sh"]

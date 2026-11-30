@@ -2,8 +2,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, http, type Address, type Hex } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
+import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, http, numberToHex, parseEther, type Address, type Hex } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { DOMAIN_SPOKE, generateViewingKeyFiles, loadArtifact } from "@domain-bridging/prover";
 import { deploymentPath, type BaseDeployment } from "../config.js";
 import { FakeNode, startL1, type FakeDomain } from "./fake-node.js";
@@ -23,13 +23,21 @@ import { FakeNode, startL1, type FakeDomain } from "./fake-node.js";
  *
  * Needs `anvil` and the Foundry artifacts (`forge build` at the repository root).
  *
- *   [NODE_PORT=8545] [OPERATOR_PORT=8787] [BLOCK_TIME=1] npm run local
+ *   [NODE_PORT=8545] [OPERATOR_PORT=8787] [BLOCK_TIME=1] [ADMIN_KEY=random|0x..] npm run local
+ *
+ * ADMIN_KEY=random (what the hosted, simulated demo uses) takes a fresh admin key on every
+ * start instead of anvil's well-known first dev key, so nobody else can sign as the hub owner,
+ * the validator or the bank operator. The faucet limits (FAUCET_COOLDOWN_MS,
+ * FAUCET_PER_IP_LIMIT) default to none and can be set in the environment.
  */
 const L1_CHAIN_ID = 20143;
 const DOMAIN_A = (3 << 16) | L1_CHAIN_ID;
 const DOMAIN_B = (4 << 16) | L1_CHAIN_ID;
-/** anvil's first dev account: hub owner, validator, fee recipient, bank operator and faucet. */
-const ADMIN_KEY: Hex = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+/** Hub owner, validator, fee recipient, bank operator and faucet: anvil's first dev account by default. */
+const ADMIN_KEY: Hex =
+  process.env.ADMIN_KEY === "random"
+    ? generatePrivateKey()
+    : ((process.env.ADMIN_KEY as Hex | undefined) ?? "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
 const CHECKPOINT_INTERVAL = 5n;
 const MAX_UNATTESTED_PERIODS = 50;
 
@@ -48,6 +56,12 @@ async function main() {
 
   const l1Chain = await startL1(L1_CHAIN_ID, nodePort, Number(process.env.BLOCK_TIME ?? 1));
   l1Process = l1Chain.process;
+  // A key of our own needs MON for deploying, relaying and the faucet (straight on the anvil, not public).
+  await fetch(l1Chain.url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "anvil_setBalance", params: [admin.address, numberToHex(parseEther("1000000"))] }),
+  });
   const chain = defineChain({
     id: L1_CHAIN_ID,
     name: "local",
@@ -142,7 +156,12 @@ async function main() {
   log(`starting the operator on port ${operatorPort}`);
   void run(
     ["tsx", "src/operator-cli.ts"],
-    { ...env, PORT: operatorPort, FAUCET_COOLDOWN_MS: "0", FAUCET_PER_IP_LIMIT: "1000" },
+    {
+      ...env,
+      PORT: operatorPort,
+      FAUCET_COOLDOWN_MS: process.env.FAUCET_COOLDOWN_MS ?? "0",
+      FAUCET_PER_IP_LIMIT: process.env.FAUCET_PER_IP_LIMIT ?? "1000",
+    },
     false,
   ).then(() => shutdown(1));
   log("");

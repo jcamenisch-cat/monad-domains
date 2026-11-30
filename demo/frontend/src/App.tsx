@@ -11,7 +11,7 @@ import {
   type Identity,
 } from "./lib/account";
 import { l1 } from "./lib/chain";
-import { CHAIN_A, CHAIN_B, EXPLORER, RATE_DEN, RATE_NUM, deployment, quoteEurIn } from "./lib/deployment";
+import { CHAIN_A, CHAIN_B, EXPLORER, NETWORK_NAME, RATE_DEN, RATE_NUM, deployment, quoteEurIn } from "./lib/deployment";
 import { depositToA, fetchBalances, filePaymentOrder, fmt, fmtAmount, onboard, type Balances, type Step } from "./lib/flows";
 import { fetchAccounts, fetchBankBook, type BankBook } from "./lib/customers";
 import { PAYMENT_STEPS, trackPayment } from "./lib/watch";
@@ -645,7 +645,7 @@ export default function App() {
                 "node unreachable"
               ) : (
                 <>
-                  monad testnet · block <strong>{block?.toString() ?? "…"}</strong>
+                  {NETWORK_NAME.toLowerCase()} · block <strong>{block?.toString() ?? "…"}</strong>
                 </>
               )}
             </span>
@@ -792,7 +792,7 @@ export default function App() {
               </LedgerGroup>
             </Station>
             <Rail edge={edge === "L1B" || edge === "BL1" ? null : edge} atomic={atomicLive} />
-            <Station zone="L1" tag="Public domain · Monad testnet" name="Ledgers + liquidity pool" active={activeZone === "L1"}>
+            <Station zone="L1" tag={`Public domain · ${NETWORK_NAME}`} name="Ledgers + liquidity pool" active={activeZone === "L1"}>
               <LedgerGroup name="€ Ledger">
                 <BalanceRow label="Your account" value={balances?.eurL1 ?? 0n} unit="€" />
                 <BalanceRow label="Liquidity pool" value={balances?.poolEur ?? 0n} unit="€" />

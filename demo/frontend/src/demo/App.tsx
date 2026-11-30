@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isAddress, parseEther, type Address } from "viem";
 import { type Identity } from "../lib/account";
 import { l1 } from "../lib/chain";
+import { NETWORK_NAME } from "../lib/deployment";
 import { fmtAmount, onboard, type Step } from "../lib/flows";
 import { MonadLogo } from "../MonadLogo";
 import DomainFeed from "./DomainFeed";
@@ -439,7 +440,7 @@ export default function App() {
                 "node unreachable"
               ) : (
                 <>
-                  monad testnet · block <strong>{block?.toString() ?? "…"}</strong>
+                  {NETWORK_NAME.toLowerCase()} · block <strong>{block?.toString() ?? "…"}</strong>
                 </>
               )}
             </span>

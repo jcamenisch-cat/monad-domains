@@ -25,8 +25,13 @@ async function idle(wallet: Locator, timeout: number): Promise<void> {
   while (Date.now() < deadline) {
     const error = await wallet.locator(".error").innerText().catch(() => "");
     if (error) throw new Error(error);
+    // Busy while a spinner runs; the form's selects (or, with the form closed, "Get test funds")
+    // are disabled exactly while the wallet is busy. The Send button is no signal: it also stays
+    // disabled when the amount left in the form exceeds the new balance.
     const running = await wallet.locator(".wallet-status .spinner").count();
-    if (!running && !(await wallet.locator(".wallet-actions button").first().isDisabled())) return;
+    const form = wallet.locator(".wallet-send select").first();
+    const control = (await form.count()) ? form : wallet.locator("button:has-text('Get test funds')");
+    if (!running && !(await control.isDisabled())) return;
     await page.waitForTimeout(1_000);
   }
   throw new Error("timed out");

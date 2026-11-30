@@ -40,6 +40,8 @@ export const deployment: DemoDeployment = (() => {
 export const CHAIN_A = BigInt(deployment.domains.A.chainId);
 export const CHAIN_B = BigInt(deployment.domains.B.chainId);
 export const L1_CHAIN_ID = deployment.l1ChainId;
+/** The L1 the page runs on: Monad testnet, or the simulated chains of the local backend. */
+export const NETWORK_NAME = L1_CHAIN_ID === 10143 ? "Monad testnet" : "Monad (simulated)";
 export const RATE_NUM = BigInt(deployment.rate.num);
 export const RATE_DEN = BigInt(deployment.rate.den);
 
