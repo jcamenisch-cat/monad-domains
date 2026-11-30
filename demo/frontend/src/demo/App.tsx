@@ -429,7 +429,7 @@ export default function App() {
         </div>
         <nav className="topnav" aria-label="Sections">
           <a href="#transact">Transact</a>
-          <a href="#explorer">Explorers</a>
+          <a href="#explorer">Live Transactions</a>
           <a href="#message-flows">Message flows</a>
         </nav>
         <div className="badges">
@@ -453,9 +453,12 @@ export default function App() {
             Cross-Domain Payments using Shared Liquidity FX
           </h1>
         </header>
-        <ClassicView />
+        <div id="access-control" className="section-anchor">
+          <h2 className="section-heading">Private Settlement Domains Control Who Sees What</h2>
+          <ClassicView />
+        </div>
         <h2 className="section-heading" id="transact">
-          Use these wallets to make payments and see the resulting transactions in the <a href="#explorer">explorers</a>
+          Use these wallets to make payments and see the resulting <a href="#explorer">live transactions</a>
         </h2>
         <main className="split">
           {CUSTOMERS.map((c) => (
@@ -463,7 +466,7 @@ export default function App() {
           ))}
         </main>
         <div id="explorer" className="section-anchor">
-          <h2 className="section-heading">Explorers</h2>
+          <h2 className="section-heading">Live Transactions - Private Settlement Domain Traffic is Encrypted</h2>
           <ChainFeed />
           <HubFeed />
           <div className="domain-feeds">

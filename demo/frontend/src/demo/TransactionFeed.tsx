@@ -95,12 +95,11 @@ export default function ChainFeed() {
           <h2 className="panel-title" id="chain-feed-title">
             Transactions on the Monad public network
           </h2>
-          <p className="chain-feed-sub">What anyone reading the chain sees.</p>
         </div>
         <div className="domain-feed-toggles">
           <label className="domain-feed-toggle">
             <input type="checkbox" checked={showSettlement} onChange={(e) => setShowSettlement(e.target.checked)} />
-            State settlement
+            Include state settlement messages
           </label>
         </div>
       </div>

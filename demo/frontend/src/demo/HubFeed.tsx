@@ -98,14 +98,14 @@ export default function HubFeed() {
         <div className="domain-feed-toggles">
           <label className="domain-feed-toggle">
             <input type="checkbox" checked={showAttestations} onChange={(e) => setShowAttestations(e.target.checked)} />
-            State settlement
+            Include state settlement messages
           </label>
         </div>
       </div>
 
       {failed && !loaded && <p className="chain-feed-empty">Cannot reach the node.</p>}
       {!failed && !loaded && <p className="chain-feed-empty">Reading the last {BACKFILL_BLOCKS.toString()} blocks…</p>}
-      {loaded && shown.length === 0 && <p className="chain-feed-empty">Nothing reached the Hub in the last few minutes - send some tokens to a domain using one of the wallets above.</p>}
+      {loaded && shown.length === 0 && <p className="chain-feed-empty">No message has reached the Hub in the last few minutes - send some tokens to a domain using one of the wallets above.</p>}
       {shown.length > 0 && (
         <div className="chain-feed-list" role="table" aria-label="What the Hub contract sees">
           <div className="chain-row chain-row-head typed-row" role="row">

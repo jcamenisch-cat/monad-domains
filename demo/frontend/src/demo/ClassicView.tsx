@@ -34,7 +34,7 @@ const VIEWERS: { id: Viewer; label: string; sees: string }[] = [
   { id: "bankA", label: "Bank A", sees: "All of domain A - Bank A runs it. Domain B stays dark to Bank A." },
   { id: "bankB", label: "Bank B", sees: "All of domain B - Bank B runs it. Domain A stays dark to Bank B." },
   { id: "auditor", label: "Auditor", sees: "All of both domains, read-only - both banks let their auditor read their ledgers." },
-  { id: "public", label: "Public", sees: "Anyone: the Monad public network in full, the domains only as ciphertext - and whatever crosses the Monad public network." },
+  { id: "public", label: "Public", sees: "" },
 ];
 
 
@@ -633,9 +633,9 @@ export default function ClassicView() {
               </LedgerGroup>
             </Station>
           </main>
-          <section className="viewer" aria-label="Viewing as">
-            <span className="field-label">Viewing as</span>
-            <div className="segmented" role="radiogroup" aria-label="Viewing as">
+          <section className="viewer" aria-label="Pick a role">
+            <span className="field-label">Pick a role</span>
+            <div className="segmented" role="radiogroup" aria-label="Pick a role">
               {VIEWERS.map((v) => (
                 <button
                   key={v.id}
@@ -650,10 +650,6 @@ export default function ClassicView() {
               ))}
             </div>
             {VIEWERS.find((v) => v.id === viewer)!.sees && <p className="viewer-sees">{VIEWERS.find((v) => v.id === viewer)!.sees}</p>}
-            <p className="viewer-sees">
-              The domains' total supply is shown to every viewer: anyone can infer it from the escrow on the public domain's ledgers (Domain A escrow, Domain B escrow), which
-              backs the wrapped € and $ one to one.
-            </p>
           </section>
         </div>
 

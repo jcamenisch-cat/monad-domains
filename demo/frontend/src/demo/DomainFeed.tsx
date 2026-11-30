@@ -81,7 +81,7 @@ export default function DomainFeed({ zone }: { zone: Zone }) {
           <label className="domain-feed-toggle">
             <input type="checkbox" checked={showOutgoing} onChange={(e) => setShowOutgoing(e.target.checked)} />
             <span>
-              MPS outgoing messages
+              Include MPS outgoing messages
               <span className="domain-feed-toggle-note">(are not in blocks)</span>
             </span>
           </label>
